@@ -7,6 +7,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
     case aiUsage
     case shelf
     case media
+    case terminal
     case timer
 
     public var id: String { rawValue }
@@ -18,6 +19,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .aiUsage: return "AI Usage"
         case .shelf: return "Shelf"
         case .media: return "Media"
+        case .terminal: return "Terminal"
         case .timer: return "Timer"
         }
     }
@@ -29,6 +31,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .aiUsage: return "brain.head.profile"
         case .shelf: return "tray.and.arrow.down.fill"
         case .media: return "music.note"
+        case .terminal: return "terminal.fill"
         case .timer: return "timer"
         }
     }

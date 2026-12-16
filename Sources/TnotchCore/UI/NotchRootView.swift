@@ -24,8 +24,8 @@ public struct NotchRootView: View {
         let metrics = coordinator.metrics
         let activeWidth = coordinator.isExpanded ? metrics.expandedWidth : metrics.collapsedWidth
         let activeHeight = coordinator.isExpanded ? metrics.expandedHeight : metrics.collapsedHeight
-        let earRadius: CGFloat = metrics.isTopFlush ? (coordinator.isExpanded ? 15 : 10) : 0
-        let bottomRadius: CGFloat = coordinator.isExpanded ? 24 : (metrics.isTopFlush ? 14 : 17)
+        let earRadius: CGFloat = metrics.isTopFlush ? (coordinator.isExpanded ? 16 : 10) : 0
+        let bottomRadius: CGFloat = coordinator.isExpanded ? 26 : (metrics.isTopFlush ? 14 : 17)
 
         ZStack(alignment: .top) {
             Color.clear
@@ -63,18 +63,23 @@ public struct NotchRootView: View {
                     )
                 }
                 .shadow(
-                    color: .black.opacity(coordinator.isExpanded ? 0.55 : (metrics.isTopFlush ? 0.0 : 0.35)),
-                    radius: coordinator.isExpanded ? 22 : 10,
+                    color: .black.opacity(coordinator.isExpanded ? 0.62 : (metrics.isTopFlush ? 0.0 : 0.36)),
+                    radius: coordinator.isExpanded ? 26 : 10,
                     x: 0,
-                    y: coordinator.isExpanded ? 12 : 4
+                    y: coordinator.isExpanded ? 14 : 4
                 )
 
                 if coordinator.isExpanded {
                     ExpandedNotchContent(coordinator: coordinator)
                         .padding(.horizontal, earRadius + 14)
-                        .padding(.top, 4)
-                        .padding(.bottom, 12)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        .padding(.top, 5)
+                        .padding(.bottom, 13)
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity.combined(with: .scale(scale: 0.965, anchor: .top)),
+                                removal: .opacity
+                            )
+                        )
                 } else {
                     CollapsedNotchContent(coordinator: coordinator)
                         .padding(.horizontal, earRadius + 6)
@@ -102,33 +107,41 @@ public struct NotchRootView: View {
             alignment: .top
         )
         .animation(coordinator.notchAnimation, value: coordinator.isExpanded)
-        .animation(coordinator.notchAnimation, value: coordinator.activeTab)
-        .animation(.easeOut(duration: 0.16), value: coordinator.isDragTargeted)
+        .animation(coordinator.tabSwitchAnimation, value: coordinator.activeTab)
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: coordinator.isDragTargeted)
     }
 
     private var borderColors: [Color] {
         if coordinator.isDragTargeted {
-            return [Color.cyan.opacity(0.85), Color.blue.opacity(0.45)]
+            return [Color.cyan.opacity(0.90), Color.blue.opacity(0.45)]
         }
         if coordinator.isExpanded {
-            return [Color.white.opacity(0.14), Color.white.opacity(0.05)]
+            return [Color.white.opacity(0.18), Color.white.opacity(0.05)]
         }
-        return [Color.white.opacity(0.10), Color.white.opacity(0.03)]
+        return [Color.white.opacity(0.11), Color.white.opacity(0.03)]
     }
 
     @ViewBuilder
     private func ambientHeaderGlow(width: CGFloat, height: CGFloat) -> some View {
         if coordinator.isDragTargeted {
             RadialGradient(
-                colors: [Color.cyan.opacity(0.24), .clear],
+                colors: [Color.cyan.opacity(0.28), .clear],
                 center: .bottom,
                 startRadius: 10,
-                endRadius: width * 0.6
+                endRadius: width * 0.62
+            )
+            .frame(width: width, height: height)
+        } else if coordinator.isExpanded && coordinator.activeTab == .terminal {
+            RadialGradient(
+                colors: [Color.mint.opacity(0.14), Color.cyan.opacity(0.06), .clear],
+                center: .top,
+                startRadius: 10,
+                endRadius: width * 0.68
             )
             .frame(width: width, height: height)
         } else if coordinator.isExpanded && mediaController.state.isPlaying {
             RadialGradient(
-                colors: [Color.indigo.opacity(0.22), Color.purple.opacity(0.08), .clear],
+                colors: [Color.indigo.opacity(0.26), Color.purple.opacity(0.10), .clear],
                 center: .topLeading,
                 startRadius: 8,
                 endRadius: width * 0.72
@@ -136,10 +149,18 @@ public struct NotchRootView: View {
             .frame(width: width, height: height)
         } else if coordinator.isExpanded && utilities.isKeepAwakeActive {
             RadialGradient(
-                colors: [Color.orange.opacity(0.14), .clear],
+                colors: [Color.orange.opacity(0.16), .clear],
                 center: .topTrailing,
                 startRadius: 8,
-                endRadius: width * 0.55
+                endRadius: width * 0.56
+            )
+            .frame(width: width, height: height)
+        } else if coordinator.isExpanded {
+            RadialGradient(
+                colors: [Color.white.opacity(0.05), .clear],
+                center: .top,
+                startRadius: 4,
+                endRadius: width * 0.60
             )
             .frame(width: width, height: height)
         }
@@ -192,7 +213,7 @@ struct CollapsedNotchContent: View {
                     .fill(statusDotColor)
                     .frame(width: 6, height: 6)
                 if mediaController.state.isPlaying {
-                    MiniEqualizerBars(isPlaying: true, tint: .cyan)
+                    MiniEqualizerBars(isPlaying: true, tint: .cyan, animate: !coordinator.isDemoMode)
                 }
             }
             .padding(.leading, 4)
@@ -314,7 +335,7 @@ struct CollapsedNotchContent: View {
                                 .monospacedDigit()
                                 .foregroundStyle(.white.opacity(0.55))
                         }
-                        MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: .green)
+                        MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: .green, animate: !coordinator.isDemoMode)
                     }
                     .padding(.trailing, 4)
                 } else {
@@ -407,14 +428,36 @@ struct MiniArtworkOrBadge: View {
 struct MiniEqualizerBars: View {
     let isPlaying: Bool
     let tint: Color
+    var animate: Bool = true
 
     var body: some View {
+        if isPlaying && animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                barsRow(time: t)
+            }
+        } else {
+            barsRow(time: nil)
+        }
+    }
+
+    private func barsRow(time: TimeInterval?) -> some View {
         HStack(spacing: 2) {
             ForEach(0..<4, id: \.self) { idx in
-                let heights: [CGFloat] = isPlaying ? [8, 14, 10, 13] : [4, 4, 4, 4]
+                let barHeight: CGFloat = {
+                    guard isPlaying else { return 4 }
+                    if let t = time {
+                        let phase = Double(idx) * 1.15
+                        let freq = 5.4 + Double(idx) * 0.7
+                        let wave = 0.5 + 0.5 * sin(t * freq + phase)
+                        return 4.5 + CGFloat(wave) * 10.0
+                    } else {
+                        return [8, 14, 10, 13][idx]
+                    }
+                }()
                 Capsule(style: .continuous)
-                    .fill(tint.opacity(0.92))
-                    .frame(width: 2.3, height: heights[idx])
+                    .fill(tint.opacity(0.94))
+                    .frame(width: 2.3, height: barHeight)
             }
         }
         .frame(height: 15)

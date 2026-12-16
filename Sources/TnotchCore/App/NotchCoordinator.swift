@@ -10,14 +10,26 @@ public final class NotchCoordinator: ObservableObject {
     public let aiMonitor: AIUsageMonitor
     public let shelfStore: FileShelfStore
     public let mediaController: MediaController
+    public let terminalService: TerminalSessionService
     public let utilities: UtilitiesManager
 
     @Published public var isExpanded = false
     @Published public var isPinned = false
     @Published public var isDragTargeted = false
-    @Published public var activeTab: NotchTab = .overview
+    @Published public var isDemoMode = false
+    @Published public var activeTab: NotchTab = .overview {
+        didSet {
+            if activeTab == .terminal && !isDemoMode {
+                terminalService.startIfNeeded()
+            }
+        }
+    }
     @Published public private(set) var displayInput: DisplayGeometryInput
     @Published public private(set) var metrics: NotchMetrics
+
+    public var allowsKeyboardFocus: Bool {
+        isExpanded && activeTab == .terminal
+    }
 
     private var hoverOpenWorkItem: DispatchWorkItem?
     private var hoverCloseWorkItem: DispatchWorkItem?
@@ -34,6 +46,7 @@ public final class NotchCoordinator: ObservableObject {
         aiMonitor: AIUsageMonitor? = nil,
         shelfStore: FileShelfStore? = nil,
         mediaController: MediaController? = nil,
+        terminalService: TerminalSessionService? = nil,
         utilities: UtilitiesManager? = nil,
         displayInput: DisplayGeometryInput? = nil
     ) {
@@ -44,6 +57,7 @@ public final class NotchCoordinator: ObservableObject {
         self.aiMonitor = aiMonitor ?? AIUsageMonitor()
         self.shelfStore = shelfStore ?? FileShelfStore()
         self.mediaController = mediaController ?? MediaController()
+        self.terminalService = terminalService ?? TerminalSessionService()
         self.utilities = utilities ?? UtilitiesManager()
 
         let resolvedDisplay = displayInput
@@ -106,9 +120,11 @@ public final class NotchCoordinator: ObservableObject {
             aiMonitor: .demo(),
             shelfStore: .demo(),
             mediaController: .demo(),
+            terminalService: .demo(),
             utilities: .demo(),
             displayInput: display
         )
+        coordinator.isDemoMode = true
         coordinator.isExpanded = isExpanded
         coordinator.activeTab = tab
         coordinator.recomputeGeometry()
@@ -124,6 +140,7 @@ public final class NotchCoordinator: ObservableObject {
     public func stopServices() {
         systemMonitor.stop()
         aiMonitor.stop()
+        terminalService.stopSession()
     }
 
     public func recomputeGeometry(using screen: NSScreen? = nil) {
@@ -135,7 +152,7 @@ public final class NotchCoordinator: ObservableObject {
         }
 
         let wingWidths = computeDesiredWingWidths()
-        let expandedSize = CGSize(width: 644, height: 234)
+        let expandedSize = CGSize(width: 676, height: 248)
         metrics = NotchGeometryCalculator.calculate(
             for: displayInput,
             style: settings.layoutStyle,
@@ -230,7 +247,15 @@ public final class NotchCoordinator: ObservableObject {
             return .easeOut(duration: 0.16)
         }
         let speed = max(0.6, settings.animationSpeed)
-        return .spring(response: 0.34 / speed, dampingFraction: 0.84, blendDuration: 0.08)
+        return .interpolatingSpring(mass: 0.92, stiffness: 320 * speed * speed, damping: 27.5 * speed)
+    }
+
+    public var tabSwitchAnimation: Animation {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return .easeOut(duration: 0.14)
+        }
+        let speed = max(0.6, settings.animationSpeed)
+        return .spring(response: 0.28 / speed, dampingFraction: 0.84, blendDuration: 0.05)
     }
 
     private func computeDesiredWingWidths() -> (left: CGFloat, right: CGFloat) {

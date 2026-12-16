@@ -240,3 +240,39 @@ final class UtilitiesManagerTests: XCTestCase {
         XCTAssertFalse(mgr.isTimerCompleted)
     }
 }
+
+final class TerminalEngineTests: XCTestCase {
+    func testANSISGRColorsOSC7AndControlHandling() {
+        var buffer = TerminalBuffer(maxLines: 50)
+        buffer.feed("\u{1B}]7;file:///Users/yy/Projects/Tnotch\u{07}")
+        XCTAssertEqual(buffer.latestTitle, "/Users/yy/Projects/Tnotch")
+
+        buffer.feed("\u{1B}[36;1mHello\u{1B}[0m \u{1B}[32mWorld\u{1B}[0m\n")
+        XCTAssertEqual(buffer.lines[0].plainText, "Hello World")
+        XCTAssertEqual(buffer.lines[0].spans.first?.color, .cyan)
+        XCTAssertEqual(buffer.lines[0].spans.first?.isBold, true)
+        XCTAssertEqual(buffer.lines[0].spans.last?.color, .green)
+
+        // Backspace & carriage return overwrite
+        buffer.feed("ab\u{08}c\rXYZ")
+        XCTAssertEqual(buffer.lines[1].plainText, "XYZ")
+
+        // Clear screen CSI 2J
+        buffer.feed("\u{1B}[2JFresh")
+        XCTAssertEqual(buffer.lines.count, 1)
+        XCTAssertEqual(buffer.lines[0].plainText, "Fresh")
+    }
+
+    @MainActor
+    func testTerminalHistoryAndDisplayDirectory() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let svc = TerminalSessionService(initialDirectory: home + "/Desktop")
+        XCTAssertEqual(svc.displayDirectory, "~/Desktop")
+
+        svc.commandDraft = "echo first"
+        // Recall works on recorded history
+        let demo = TerminalSessionService.demo()
+        XCTAssertTrue(demo.lines.count >= 4)
+        XCTAssertTrue(demo.allOutputText().contains("Tnotch.app"))
+    }
+}

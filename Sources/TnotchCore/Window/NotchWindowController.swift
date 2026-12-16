@@ -60,6 +60,14 @@ public final class NotchWindowController: NSWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateMousePassThrough()
+                self?.updateKeyboardFocusPolicy()
+            }
+            .store(in: &cancellables)
+
+        coordinator.$activeTab
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateKeyboardFocusPolicy()
             }
             .store(in: &cancellables)
     }
@@ -137,6 +145,16 @@ public final class NotchWindowController: NSWindowController {
         panel.ignoresMouseEvents = !inside && !coordinator.isDragTargeted
     }
 
+    private func updateKeyboardFocusPolicy() {
+        let wantsKey = coordinator.allowsKeyboardFocus
+        panel.allowsKeyFocus = wantsKey
+        if wantsKey {
+            panel.makeKey()
+        } else if panel.isKeyWindow {
+            panel.resignKey()
+        }
+    }
+
     private func activeScreenRect(paddedX: CGFloat, paddedY: CGFloat) -> CGRect {
         let base = coordinator.isExpanded ? coordinator.metrics.expandedFrame : coordinator.metrics.collapsedFrame
         return base.insetBy(dx: -paddedX, dy: -paddedY)
@@ -154,6 +172,8 @@ public final class NotchWindowController: NSWindowController {
 }
 
 public final class NotchPanel: NSPanel {
+    public var allowsKeyFocus = false
+
     public init(contentRect: CGRect) {
         super.init(
             contentRect: contentRect,
@@ -171,7 +191,7 @@ public final class NotchPanel: NSPanel {
         acceptsMouseMovedEvents = true
     }
 
-    public override var canBecomeKey: Bool { false }
+    public override var canBecomeKey: Bool { allowsKeyFocus }
     public override var canBecomeMain: Bool { false }
 }
 

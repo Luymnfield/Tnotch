@@ -17,7 +17,9 @@ A standalone, 100% original native macOS Dynamic Island & notch utility built in
 - **File Drop Shelf**
   - Drag files onto the notch to stage them temporarily; drag back out to any app, reveal in Finder, copy path(s), or clear.
 - **Now Playing Media Controls**
-  - Live track metadata, album art, equalizer indicator, and Play/Pause/Previous/Next controls for Apple Music and Spotify when running.
+  - Live track metadata, album art, 120Hz equalizer indicator, and Play/Pause/Previous/Next controls for Apple Music and Spotify when running.
+- **Embedded Interactive Terminal**
+  - Native PTY-backed `zsh` console inside the notch with ANSI color rendering, command history (`↑`/`↓`), quick command chips (`git status`, `pwd`, `^C`), copy, and clear.
 - **Focus Timer, Keep Awake & Clean Screen**
   - Built-in countdown timer presets (`5m`, `15m`, `25m`, `45m`) with collapsed-wing countdown, native `IOPMAssertion` Keep Awake, and Clean Screen wipe overlay.
 - **Calm Native Settings & Welcome Guide**
