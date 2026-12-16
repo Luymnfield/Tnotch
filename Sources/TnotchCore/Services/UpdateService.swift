@@ -18,7 +18,7 @@ public final class UpdateService: ObservableObject {
         self.currentVersion = currentVersion
     }
 
-    public func checkForUpdates(repo: String = "toolula/Tnotch") {
+    public func checkForUpdates(repo: String = "Luymnfield/Tnotch") {
         status = .checking
         let current = currentVersion
 
