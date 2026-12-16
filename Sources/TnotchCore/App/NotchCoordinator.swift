@@ -11,8 +11,16 @@ public final class NotchCoordinator: ObservableObject {
     public let shelfStore: FileShelfStore
     public let mediaController: MediaController
     public let calendarService: CalendarService
+    public let clipboardManager: ClipboardManager
     public let terminalService: TerminalSessionService
     public let utilities: UtilitiesManager
+    public let hudService: SystemHUDService
+    public let bluetoothMonitor: BluetoothDeviceMonitor
+    public let audioMixer: AudioMixerService
+    public let weatherService: WeatherService
+    public let lockScreenManager: LockScreenManager
+    public let rpcServer: TnotchRPCServer
+    public let updateService: UpdateService
 
     @Published public var isExpanded = false
     @Published public var isPinned = false
@@ -23,13 +31,16 @@ public final class NotchCoordinator: ObservableObject {
             if activeTab == .terminal && !isDemoMode {
                 terminalService.startIfNeeded()
             }
+            if activeTab == .media && !isDemoMode {
+                audioMixer.refreshActiveAudioApps()
+            }
         }
     }
     @Published public private(set) var displayInput: DisplayGeometryInput
     @Published public private(set) var metrics: NotchMetrics
 
     public var allowsKeyboardFocus: Bool {
-        isExpanded && activeTab == .terminal
+        isExpanded && (activeTab == .terminal || activeTab == .clipboard)
     }
 
     private var hoverOpenWorkItem: DispatchWorkItem?
@@ -39,6 +50,7 @@ public final class NotchCoordinator: ObservableObject {
 
     public var onOpenSettings: (() -> Void)?
     public var onOpenOnboarding: (() -> Void)?
+    public var onOpenClipboardAtPointer: (() -> Void)?
     public var onQuit: (() -> Void)?
 
     public init(
@@ -48,20 +60,34 @@ public final class NotchCoordinator: ObservableObject {
         shelfStore: FileShelfStore? = nil,
         mediaController: MediaController? = nil,
         calendarService: CalendarService? = nil,
+        clipboardManager: ClipboardManager? = nil,
         terminalService: TerminalSessionService? = nil,
         utilities: UtilitiesManager? = nil,
+        hudService: SystemHUDService? = nil,
+        audioMixer: AudioMixerService? = nil,
+        weatherService: WeatherService? = nil,
         displayInput: DisplayGeometryInput? = nil
     ) {
         self.lockDisplayToInjected = (displayInput != nil)
         let resolvedSettings = settings ?? TnotchSettings()
+        let resolvedHUD = hudService ?? SystemHUDService()
+
         self.settings = resolvedSettings
         self.systemMonitor = systemMonitor ?? SystemMonitorService()
         self.aiMonitor = aiMonitor ?? AIUsageMonitor()
         self.shelfStore = shelfStore ?? FileShelfStore()
         self.mediaController = mediaController ?? MediaController()
         self.calendarService = calendarService ?? CalendarService()
+        self.clipboardManager = clipboardManager ?? ClipboardManager()
         self.terminalService = terminalService ?? TerminalSessionService()
         self.utilities = utilities ?? UtilitiesManager()
+        self.hudService = resolvedHUD
+        self.bluetoothMonitor = BluetoothDeviceMonitor(hudService: resolvedHUD)
+        self.audioMixer = audioMixer ?? AudioMixerService()
+        self.weatherService = weatherService ?? WeatherService()
+        self.lockScreenManager = LockScreenManager()
+        self.rpcServer = TnotchRPCServer()
+        self.updateService = UpdateService()
 
         let resolvedDisplay = displayInput
             ?? NotchGeometryCalculator.preferredScreen(selectedDisplayID: resolvedSettings.selectedDisplayID).map(DisplayGeometryInput.init(screen:))
@@ -80,6 +106,9 @@ public final class NotchCoordinator: ObservableObject {
             externalTopMargin: resolvedSettings.externalIslandTopMargin
         )
 
+        self.lockScreenManager.attach(coordinator: self)
+        self.rpcServer.attach(coordinator: self)
+        syncMediaAndServicePreferences()
         bindChanges()
     }
 
@@ -88,7 +117,8 @@ public final class NotchCoordinator: ObservableObject {
         tab: NotchTab = .overview,
         layoutStyle: NotchLayoutStyle = .standard,
         wingMode: NotchWingMode = .smart,
-        hasNotch: Bool = true
+        hasNotch: Bool = true,
+        hudKind: NotchHUDKind? = nil
     ) -> NotchCoordinator {
         let suiteName = "com.toolula.tnotch.demo.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
@@ -124,8 +154,12 @@ public final class NotchCoordinator: ObservableObject {
             shelfStore: .demo(),
             mediaController: .demo(),
             calendarService: .demo(),
+            clipboardManager: .demo(),
             terminalService: .demo(),
             utilities: .demo(),
+            hudService: .demo(hud: hudKind),
+            audioMixer: .demo(),
+            weatherService: .demo(),
             displayInput: display
         )
         coordinator.isDemoMode = true
@@ -138,15 +172,35 @@ public final class NotchCoordinator: ObservableObject {
     public func startServices() {
         systemMonitor.start(interval: 2.0)
         aiMonitor.start(interval: 30.0, fiveHourBudget: settings.aiFiveHourTokenBudget)
-        mediaController.start(interval: 2.0)
+        mediaController.start(interval: 1.5)
         calendarService.start(interval: 60.0)
+        clipboardManager.start(interval: 0.65)
+        utilities.startClockMirroring()
+        weatherService.start(city: settings.weatherCity)
+        if settings.enableSystemHUDs {
+            hudService.start()
+        }
+        if settings.enableBluetoothHUD {
+            bluetoothMonitor.start()
+        }
+        if settings.enableLocalRPC {
+            rpcServer.start()
+        }
     }
 
     public func stopServices() {
         systemMonitor.stop()
         aiMonitor.stop()
+        mediaController.stop()
         calendarService.stop()
+        clipboardManager.stop()
+        utilities.stopClockMirroring()
+        weatherService.stop()
+        hudService.stop()
+        bluetoothMonitor.stop()
+        rpcServer.stop()
         terminalService.stopSession()
+        lockScreenManager.stopObserving()
     }
 
     public func recomputeGeometry(using screen: NSScreen? = nil) {
@@ -158,7 +212,7 @@ public final class NotchCoordinator: ObservableObject {
         }
 
         let wingWidths = computeDesiredWingWidths()
-        let expandedSize = CGSize(width: 696, height: 252)
+        let expandedSize = CGSize(width: 716, height: 256)
         metrics = NotchGeometryCalculator.calculate(
             for: displayInput,
             style: settings.layoutStyle,
@@ -272,15 +326,18 @@ public final class NotchCoordinator: ObservableObject {
     }
 
     private func computeDesiredWingWidths() -> (left: CGFloat, right: CGFloat) {
+        if hudService.activeHUD != nil && settings.enableSystemHUDs {
+            return (126, 126)
+        }
         if settings.layoutStyle == .minimalistic || settings.wingMode == .minimal {
             let left: CGFloat = mediaController.state.hasTrack ? 76 : 48
-            let right: CGFloat = utilities.isTimerActive ? 74 : 48
+            let right: CGFloat = (utilities.activeWingCountdown != nil || hudService.isScreenRecording) ? 78 : 48
             return (left, right)
         }
         switch settings.wingMode {
         case .smart:
             let left: CGFloat = mediaController.state.hasTrack ? 116 : 98
-            let right: CGFloat = utilities.isTimerActive ? 104 : 112
+            let right: CGFloat = (utilities.activeWingCountdown != nil || hudService.isScreenRecording) ? 108 : 112
             return (left, right)
         case .telemetry:
             return (116, 118)
@@ -291,6 +348,12 @@ public final class NotchCoordinator: ObservableObject {
         }
     }
 
+    private func syncMediaAndServicePreferences() {
+        mediaController.sourcePreference = settings.mediaSourcePreference
+        mediaController.ciderAPIToken = settings.ciderAPIToken
+        mediaController.allowNetEaseLyricsFallback = settings.allowNetEaseLyricsFallback
+    }
+
     private func bindChanges() {
         settings.objectWillChange
             .receive(on: RunLoop.main)
@@ -298,6 +361,20 @@ public final class NotchCoordinator: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     self.aiMonitor.updateBudget(self.settings.aiFiveHourTokenBudget)
+                    self.syncMediaAndServicePreferences()
+                    self.weatherService.updateCity(self.settings.weatherCity)
+                    if !self.isDemoMode {
+                        if self.settings.enableLocalRPC && !self.rpcServer.isListening {
+                            self.rpcServer.start()
+                        } else if !self.settings.enableLocalRPC && self.rpcServer.isListening {
+                            self.rpcServer.stop()
+                        }
+                        if self.settings.enableBluetoothHUD {
+                            self.bluetoothMonitor.start()
+                        } else {
+                            self.bluetoothMonitor.stop()
+                        }
+                    }
                     if !self.settings.isTabEnabled(self.activeTab),
                        let first = self.settings.enabledTabs.first {
                         self.activeTab = first
@@ -315,6 +392,27 @@ public final class NotchCoordinator: ObservableObject {
             .store(in: &cancellables)
 
         utilities.$isTimerActive
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.recomputeGeometry()
+            }
+            .store(in: &cancellables)
+
+        utilities.$mirroredClockTimer
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.recomputeGeometry()
+            }
+            .store(in: &cancellables)
+
+        hudService.$activeHUD
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.recomputeGeometry()
+            }
+            .store(in: &cancellables)
+
+        hudService.$isScreenRecording
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.recomputeGeometry()

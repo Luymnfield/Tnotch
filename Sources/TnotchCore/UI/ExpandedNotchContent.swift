@@ -74,7 +74,10 @@ public struct ExpandedNotchContent: View {
     @ObservedObject private var shelfStore: FileShelfStore
     @ObservedObject private var mediaController: MediaController
     @ObservedObject private var calendarService: CalendarService
+    @ObservedObject private var clipboardManager: ClipboardManager
     @ObservedObject private var terminalService: TerminalSessionService
+    @ObservedObject private var hudService: SystemHUDService
+    @ObservedObject private var audioMixer: AudioMixerService
     @ObservedObject private var utilities: UtilitiesManager
     @Namespace private var tabNamespace
 
@@ -86,7 +89,10 @@ public struct ExpandedNotchContent: View {
         self.shelfStore = coordinator.shelfStore
         self.mediaController = coordinator.mediaController
         self.calendarService = coordinator.calendarService
+        self.clipboardManager = coordinator.clipboardManager
         self.terminalService = coordinator.terminalService
+        self.hudService = coordinator.hudService
+        self.audioMixer = coordinator.audioMixer
         self.utilities = coordinator.utilities
     }
 
@@ -107,7 +113,7 @@ public struct ExpandedNotchContent: View {
     }
 
     private var headerBar: some View {
-        let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? max(76, coordinator.metrics.cameraCoreWidth - 94) : 12
+        let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? max(70, coordinator.metrics.cameraCoreWidth - 108) : 12
         return HStack(spacing: 0) {
             // Left header: customizable fluid tab switcher
             HStack(spacing: 2) {
@@ -226,6 +232,7 @@ public struct ExpandedNotchContent: View {
         switch tab {
         case .aiUsage: return "AI"
         case .calendar: return "Cal"
+        case .clipboard: return "Clip"
         case .terminal: return "Term"
         default: return tab.title
         }
@@ -243,9 +250,21 @@ public struct ExpandedNotchContent: View {
         case .shelf:
             ShelfTabView(shelfStore: shelfStore, isDragTargeted: coordinator.isDragTargeted)
         case .media:
-            MediaTabView(mediaController: mediaController, isDemoMode: coordinator.isDemoMode)
+            MediaTabView(
+                mediaController: mediaController,
+                hudService: hudService,
+                audioMixer: audioMixer,
+                enableLyrics: settings.enableLyrics,
+                isDemoMode: coordinator.isDemoMode
+            )
         case .calendar:
             CalendarTabView(calendarService: calendarService, isDemoMode: coordinator.isDemoMode)
+        case .clipboard:
+            ClipboardTabView(
+                clipboardManager: clipboardManager,
+                isDemoMode: coordinator.isDemoMode,
+                onOpenAtPointer: coordinator.onOpenClipboardAtPointer
+            )
         case .terminal:
             TerminalTabView(terminalService: terminalService, isDemoMode: coordinator.isDemoMode)
         case .timer:
@@ -898,6 +917,18 @@ struct ShelfTabView: View {
                 Spacer()
 
                 if !shelfStore.items.isEmpty {
+                    Button {
+                        shelfStore.shareViaAirDrop(shelfStore.items.map(\.url))
+                    } label: {
+                        Label("AirDrop", systemImage: "dot.radiowaves.up.forward")
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(TnotchPalette.ice)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(TnotchPalette.ice.opacity(0.12), in: Capsule())
+
                     Button("Copy Paths") {
                         shelfStore.copyAllPaths()
                     }
@@ -1005,11 +1036,21 @@ struct ShelfFileCard: View {
                     .foregroundStyle(.white.opacity(0.54))
                 Spacer()
                 Button {
+                    store.shareViaAirDrop([item.url])
+                } label: {
+                    Image(systemName: "dot.radiowaves.up.forward")
+                        .font(.system(size: 10))
+                        .foregroundStyle(TnotchPalette.ice)
+                }
+                .buttonStyle(TnotchSpringButtonStyle())
+                .help("Send via AirDrop")
+
+                Button {
                     store.revealInFinder(item)
                 } label: {
                     Image(systemName: "folder")
                         .font(.system(size: 10))
-                        .foregroundStyle(TnotchPalette.ice)
+                        .foregroundStyle(.white.opacity(0.74))
                 }
                 .buttonStyle(TnotchSpringButtonStyle())
                 .help("Reveal in Finder")
@@ -1052,72 +1093,140 @@ struct ShelfFileCard: View {
 
 struct MediaTabView: View {
     @ObservedObject var mediaController: MediaController
+    @ObservedObject private var lyricsService: LyricsService
+    @ObservedObject var hudService: SystemHUDService
+    @ObservedObject var audioMixer: AudioMixerService
+    var enableLyrics: Bool = true
     var isDemoMode: Bool = false
+
+    @State private var showMixer = false
+
+    init(
+        mediaController: MediaController,
+        hudService: SystemHUDService,
+        audioMixer: AudioMixerService,
+        enableLyrics: Bool = true,
+        isDemoMode: Bool = false
+    ) {
+        self.mediaController = mediaController
+        self.lyricsService = mediaController.lyricsService
+        self.hudService = hudService
+        self.audioMixer = audioMixer
+        self.enableLyrics = enableLyrics
+        self.isDemoMode = isDemoMode
+    }
 
     var body: some View {
         let s = mediaController.state
-        if s.hasTrack {
-            HStack(spacing: 16) {
-                AlbumArtThumb(data: s.artworkData, size: 122)
+        if showMixer {
+            mixerOverlay
+        } else if s.hasTrack {
+            HStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    AlbumArtThumb(data: s.artworkData, size: 112)
 
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack {
-                        Text(s.source.rawValue.uppercased())
-                            .font(.system(size: 9.5, weight: .bold))
-                            .tracking(0.9)
-                            .foregroundStyle(TnotchPalette.ice)
-                        Spacer()
-                        MiniEqualizerBars(isPlaying: s.isPlaying, tint: TnotchPalette.sage, animate: !isDemoMode)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.title)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text("\(s.artist)\(s.album.isEmpty ? "" : " — \(s.album)")")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .lineLimit(1)
-                    }
-
-                    VStack(spacing: 5) {
-                        CapsuleProgressBar(value: s.progress, tint: .white, height: 4.5)
-                        HStack {
-                            Text(TelemetryFormatter.formatCountdown(s.elapsedSeconds))
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text(s.source.rawValue.uppercased())
+                                .font(.system(size: 9.5, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundStyle(TnotchPalette.ice)
                             Spacer()
-                            Text(TelemetryFormatter.formatCountdown(s.durationSeconds))
+                            Button {
+                                audioMixer.refreshActiveAudioApps()
+                                showMixer = true
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.75))
+                                    .frame(width: 22, height: 22)
+                                    .background(Color.white.opacity(0.08), in: Circle())
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+                            .help("App Volume Mixer")
+
+                            MiniEqualizerBars(isPlaying: s.isPlaying, tint: TnotchPalette.sage, animate: !isDemoMode)
                         }
-                        .font(.system(size: 9.5))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.52))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.title)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text("\(s.artist)\(s.album.isEmpty ? "" : " — \(s.album)")")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.62))
+                                .lineLimit(1)
+                        }
+
+                        VStack(spacing: 4) {
+                            CapsuleProgressBar(value: s.progress, tint: .white, height: 4)
+                            HStack {
+                                Text(TelemetryFormatter.formatCountdown(s.elapsedSeconds))
+                                Spacer()
+                                Text(TelemetryFormatter.formatCountdown(s.durationSeconds))
+                            }
+                            .font(.system(size: 9.5))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.50))
+                        }
+
+                        HStack(spacing: 16) {
+                            Button { mediaController.toggleFavorite() } label: {
+                                Image(systemName: s.isFavorited ? "heart.fill" : "heart")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(s.isFavorited ? TnotchPalette.rose : .white.opacity(s.source.supportsHeart ? 0.65 : 0.25))
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+                            .disabled(!s.source.supportsHeart)
+
+                            Spacer()
+
+                            Button { mediaController.seek(by: -10) } label: {
+                                Image(systemName: "gobackward.10").font(.system(size: 12))
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+
+                            Button { mediaController.previousTrack() } label: {
+                                Image(systemName: "backward.fill").font(.system(size: 13.5))
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+
+                            Button { mediaController.togglePlayPause() } label: {
+                                Image(systemName: s.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                    .font(.system(size: 28))
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+
+                            Button { mediaController.nextTrack() } label: {
+                                Image(systemName: "forward.fill").font(.system(size: 13.5))
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+
+                            Button { mediaController.seek(by: 10) } label: {
+                                Image(systemName: "goforward.10").font(.system(size: 12))
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+
+                            Spacer()
+                        }
+                        .foregroundStyle(.white)
                     }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .notchGlassCard(cornerRadius: 15)
 
-                    HStack(spacing: 24) {
-                        Spacer()
-                        Button { mediaController.previousTrack() } label: {
-                            Image(systemName: "backward.fill").font(.system(size: 15))
-                        }
-                        .buttonStyle(TnotchSpringButtonStyle())
-
-                        Button { mediaController.togglePlayPause() } label: {
-                            Image(systemName: s.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 30))
-                        }
-                        .buttonStyle(TnotchSpringButtonStyle())
-
-                        Button { mediaController.nextTrack() } label: {
-                            Image(systemName: "forward.fill").font(.system(size: 15))
-                        }
-                        .buttonStyle(TnotchSpringButtonStyle())
-                        Spacer()
-                    }
-                    .foregroundStyle(.white)
+                if enableLyrics && !lyricsService.lines.isEmpty {
+                    NotchLyricsSidePanel(
+                        lyricsService: lyricsService,
+                        elapsedSeconds: s.elapsedSeconds,
+                        isDemoMode: isDemoMode
+                    )
+                    .frame(width: 222)
+                    .frame(maxHeight: .infinity)
                 }
             }
-            .padding(13)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .notchGlassCard(cornerRadius: 15)
         } else {
             HStack(spacing: 16) {
                 AlbumArtThumb(data: nil, size: 78)
@@ -1125,9 +1234,9 @@ struct MediaTabView: View {
                     Text("No Music Playing")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Play a track in Apple Music or Spotify to see live controls and artwork right in Tnotch.")
+                    Text("Supports Apple Music, Spotify, NetEase, QQ Music, TIDAL, YouTube Music, and Cider.")
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.62))
+                        .foregroundStyle(.white.opacity(0.60))
                     HStack(spacing: 8) {
                         Button("Open Apple Music") {
                             mediaController.launchAppleMusic()
@@ -1139,12 +1248,13 @@ struct MediaTabView: View {
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.15), in: Capsule())
 
-                        Button("Refresh") {
-                            mediaController.refresh()
+                        Button("Volume Mixer") {
+                            audioMixer.refreshActiveAudioApps()
+                            showMixer = true
                         }
                         .buttonStyle(TnotchSpringButtonStyle())
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.78))
+                        .foregroundStyle(.white.opacity(0.82))
                         .padding(.horizontal, 11)
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.08), in: Capsule())
@@ -1155,6 +1265,189 @@ struct MediaTabView: View {
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .notchGlassCard(cornerRadius: 15)
+        }
+    }
+
+    private var mixerOverlay: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Audio Volume Mixer", systemImage: "slider.horizontal.3")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                Spacer()
+                Button("Back to Player") {
+                    showMixer = false
+                }
+                .buttonStyle(TnotchSpringButtonStyle())
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.80))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.white.opacity(0.08), in: Capsule())
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: hudService.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(TnotchPalette.ice)
+                    .frame(width: 18)
+                Text("System Master")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 108, alignment: .leading)
+                Slider(
+                    value: Binding(
+                        get: { hudService.currentVolume },
+                        set: { hudService.setSystemVolume($0) }
+                    ),
+                    in: 0...1
+                )
+                Text("\(Int((hudService.currentVolume * 100).rounded()))%")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(width: 36, alignment: .trailing)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            if audioMixer.channels.isEmpty {
+                Text("No active per-app audio streams detected right now.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.50))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(audioMixer.channels) { ch in
+                            HStack(spacing: 10) {
+                                Button {
+                                    audioMixer.toggleMute(for: ch)
+                                } label: {
+                                    Image(systemName: ch.isMuted ? "speaker.slash.fill" : "app.fill")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(ch.isMuted ? TnotchPalette.rose : .white.opacity(0.75))
+                                        .frame(width: 18)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!ch.supportsDirectControl)
+
+                                Text(ch.appName)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.86))
+                                    .frame(width: 108, alignment: .leading)
+                                    .lineLimit(1)
+
+                                if ch.supportsDirectControl {
+                                    Slider(
+                                        value: Binding(
+                                            get: { ch.volume },
+                                            set: { audioMixer.setVolume($0, for: ch) }
+                                        ),
+                                        in: 0...1
+                                    )
+                                    Text("\(Int((ch.volume * 100).rounded()))%")
+                                        .font(.system(size: 10.5))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.6))
+                                        .frame(width: 36, alignment: .trailing)
+                                } else {
+                                    Spacer()
+                                    Text("Active Output")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.white.opacity(0.45))
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .notchGlassCard(cornerRadius: 15)
+    }
+}
+
+struct NotchLyricsSidePanel: View {
+    @ObservedObject var lyricsService: LyricsService
+    let elapsedSeconds: Double
+    var isDemoMode: Bool = false
+
+    var body: some View {
+        let activeIdx = lyricsService.activeLineIndex(at: elapsedSeconds) ?? 0
+        let sweep = lyricsService.lineSweepProgress(lineIndex: activeIdx, at: elapsedSeconds)
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("LYRICS")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(.white.opacity(0.48))
+                Spacer()
+                Text(lyricsService.source.rawValue)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.38))
+            }
+
+            if isDemoMode {
+                let slice = Array(lyricsService.lines.enumerated().prefix(4))
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(slice, id: \.element.id) { idx, line in
+                        lyricRow(line: line, isActive: idx == activeIdx, sweep: sweep)
+                    }
+                }
+                Spacer(minLength: 0)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array(lyricsService.lines.enumerated()), id: \.element.id) { idx, line in
+                                lyricRow(line: line, isActive: idx == activeIdx, sweep: sweep)
+                                    .id(line.id)
+                            }
+                        }
+                    }
+                    .onChange(of: activeIdx) { _, nextIdx in
+                        if nextIdx >= 0, nextIdx < lyricsService.lines.count {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                proxy.scrollTo(lyricsService.lines[nextIdx].id, anchor: .center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .notchGlassCard(cornerRadius: 15)
+    }
+
+    @ViewBuilder
+    private func lyricRow(line: LyricLine, isActive: Bool, sweep: Double) -> some View {
+        let displayText = line.isInstrumental ? "♪  ♪  ♪" : line.text
+        if isActive && !line.words.isEmpty {
+            // Word-by-word sweep highlight
+            line.words.reduce(Text("")) { acc, word in
+                let lit = elapsedSeconds >= word.startTime
+                return acc + Text(word.text)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(lit ? .white : .white.opacity(0.45))
+            }
+            .lineLimit(2)
+        } else if isActive {
+            Text(displayText)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(.white.opacity(0.75 + 0.25 * sweep))
+                .lineLimit(2)
+        } else {
+            Text(displayText)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.38))
+                .lineLimit(2)
         }
     }
 }
@@ -1449,7 +1742,245 @@ struct CalendarEventRow: View {
     }
 }
 
-// MARK: - 7. Embedded Interactive Terminal
+// MARK: - 7. Clipboard History
+
+public struct ClipboardTabView: View {
+    @ObservedObject var clipboardManager: ClipboardManager
+    var isDemoMode: Bool = false
+    var compactPopover: Bool = false
+    var onOpenAtPointer: (() -> Void)? = nil
+    var onDismiss: (() -> Void)? = nil
+
+    public init(
+        clipboardManager: ClipboardManager,
+        isDemoMode: Bool = false,
+        compactPopover: Bool = false,
+        onOpenAtPointer: (() -> Void)? = nil,
+        onDismiss: (() -> Void)? = nil
+    ) {
+        self.clipboardManager = clipboardManager
+        self.isDemoMode = isDemoMode
+        self.compactPopover = compactPopover
+        self.onOpenAtPointer = onOpenAtPointer
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        let filtered = clipboardManager.filteredItems
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.45))
+
+                    if isDemoMode {
+                        Text(clipboardManager.searchQuery.isEmpty ? "Search clipboard history…" : clipboardManager.searchQuery)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.42))
+                        Spacer()
+                    } else {
+                        ClipboardSearchInputField(
+                            text: $clipboardManager.searchQuery,
+                            onMoveUp: { clipboardManager.moveSelection(delta: -1) },
+                            onMoveDown: { clipboardManager.moveSelection(delta: 1) },
+                            onSubmit: {
+                                clipboardManager.copySelected()
+                                onDismiss?()
+                            },
+                            onCancel: { onDismiss?() }
+                        )
+                        .frame(height: 17)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                if !compactPopover, let onOpenAtPointer {
+                    Button {
+                        onOpenAtPointer()
+                    } label: {
+                        Label("At Pointer", systemImage: "cursorarrow.click.2")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.78))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                }
+
+                if !clipboardManager.items.isEmpty {
+                    Button("Clear") {
+                        clipboardManager.clear()
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(TnotchPalette.rose)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(TnotchPalette.rose.opacity(0.12), in: Capsule())
+                }
+            }
+
+            if filtered.isEmpty {
+                VStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.white.opacity(0.38))
+                    Text(clipboardManager.items.isEmpty ? "Copy text, links, or files to capture history" : "No matches")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.52))
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if isDemoMode {
+                VStack(spacing: 5) {
+                    ForEach(Array(filtered.prefix(3).enumerated()), id: \.element.id) { idx, entry in
+                        clipboardRow(entry: entry, isSelected: idx == clipboardManager.selectedIndex)
+                    }
+                }
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 5) {
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, entry in
+                            clipboardRow(entry: entry, isSelected: idx == clipboardManager.selectedIndex)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .notchGlassCard(cornerRadius: 14)
+    }
+
+    private func clipboardRow(entry: ClipboardEntry, isSelected: Bool) -> some View {
+        Button {
+            clipboardManager.copyToPasteboard(entry)
+            onDismiss?()
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: iconForKind(entry.kind))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(isSelected ? TnotchPalette.ice : .white.opacity(0.55))
+                    .frame(width: 18)
+
+                Text(entry.previewText)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 6)
+
+                if let app = entry.appName {
+                    Text(app)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? Color.white.opacity(0.11) : Color.white.opacity(0.035))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func iconForKind(_ kind: ClipboardItemKind) -> String {
+        switch kind {
+        case .text: return "doc.text"
+        case .link: return "link"
+        case .filePath: return "folder"
+        case .image: return "photo"
+        }
+    }
+}
+
+private struct ClipboardSearchInputField: NSViewRepresentable {
+    @Binding var text: String
+    var onMoveUp: () -> Void
+    var onMoveDown: () -> Void
+    var onSubmit: () -> Void
+    var onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 11)
+        field.textColor = .white
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Search clipboard (↑/↓, Return to copy)…",
+            attributes: [
+                .foregroundColor: NSColor.white.withAlphaComponent(0.35),
+                .font: NSFont.systemFont(ofSize: 11)
+            ]
+        )
+        field.delegate = context.coordinator
+
+        DispatchQueue.main.async {
+            if let window = field.window, window.canBecomeKey {
+                window.makeKey()
+                window.makeFirstResponder(field)
+            }
+        }
+        return field
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: ClipboardSearchInputField
+
+        init(parent: ClipboardSearchInputField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            parent.text = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.moveUp(_:)) {
+                parent.onMoveUp()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.moveDown(_:)) {
+                parent.onMoveDown()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.onCancel()
+                return true
+            }
+            return false
+        }
+    }
+}
+
+// MARK: - 8. Embedded Interactive Terminal
 
 struct TerminalTabView: View {
     @ObservedObject var terminalService: TerminalSessionService
@@ -1815,17 +2346,17 @@ struct TimerUtilitiesTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .notchGlassCard(cornerRadius: 14)
 
-            // Right: Keep Awake & Clean Screen
-            VStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 7) {
+            // Right: Keep Awake & Clean Modes
+            VStack(spacing: 7) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Label("Keep Awake", systemImage: "cup.and.saucer.fill")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(utilities.isKeepAwakeActive ? TnotchPalette.amber : .white.opacity(0.90))
                         Spacer()
                         if utilities.isKeepAwakeActive {
                             Text(utilities.keepAwakeRemainingSeconds.map(TelemetryFormatter.formatCountdown) ?? "∞")
-                                .font(.system(size: 10.5, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(TnotchPalette.amber)
                         }
@@ -1845,38 +2376,68 @@ struct TimerUtilitiesTabView: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(selected ? .black.opacity(0.92) : .white.opacity(0.80))
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 4.5)
+                            .padding(.vertical, 4)
                             .background(selected ? Color.white.opacity(0.86) : Color.white.opacity(0.08), in: Capsule())
                         }
                     }
+
+                    if let clockTimer = utilities.mirroredClockTimer {
+                        HStack(spacing: 5) {
+                            Image(systemName: "clock.fill")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(TnotchPalette.ice)
+                            Text("\(clockTimer.title): \(TelemetryFormatter.formatCountdown(clockTimer.remainingSeconds))")
+                                .font(.system(size: 10, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
+                        }
+                        .padding(.top, 2)
+                    }
                 }
-                .padding(11)
+                .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .notchGlassCard(cornerRadius: 13)
 
-                Button {
-                    utilities.activateCleanScreen()
-                } label: {
-                    HStack {
-                        Image(systemName: "sparkles.rectangle.stack")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(TnotchPalette.ice)
-                        Text("Clean Screen Mode")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.white.opacity(0.45))
+                HStack(spacing: 7) {
+                    Button {
+                        utilities.activateCleanScreen()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles.rectangle.stack")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(TnotchPalette.ice)
+                            Text("Screen")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity)
+                        .notchGlassCard(cornerRadius: 12)
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity)
-                    .notchGlassCard(cornerRadius: 12)
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .help("Clean Screen Mode (black out displays)")
+
+                    Button {
+                        utilities.toggleCleanKeyboard()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: utilities.isKeyboardCleanActive ? "keyboard.badge.ellipsis" : "keyboard")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(utilities.isKeyboardCleanActive ? TnotchPalette.amber : TnotchPalette.sage)
+                            Text(utilities.isKeyboardCleanActive ? "Unlock" : "Keys")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity)
+                        .notchGlassCard(cornerRadius: 12)
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .help("Clean Keyboard Lock (ignores key presses while wiping)")
                 }
-                .buttonStyle(TnotchSpringButtonStyle())
             }
-            .frame(width: 218)
+            .frame(width: 222)
         }
         .padding(.vertical, 2)
     }

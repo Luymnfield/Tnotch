@@ -31,11 +31,13 @@ public enum SettingsSection: String, CaseIterable, Identifiable {
 public struct SettingsView: View {
     @ObservedObject var coordinator: NotchCoordinator
     @ObservedObject private var settings: TnotchSettings
+    @ObservedObject private var updateService: UpdateService
     @State private var selection: SettingsSection = .general
 
     public init(coordinator: NotchCoordinator) {
         self.coordinator = coordinator
         self.settings = coordinator.settings
+        self.updateService = coordinator.updateService
     }
 
     public var body: some View {
@@ -272,7 +274,72 @@ public struct SettingsView: View {
                 .padding(6)
             }
 
-            GroupBox("Calendar & AI Usage") {
+            GroupBox("Media, Lyrics & HUDs") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Music source", selection: $settings.mediaSourcePreference) {
+                        ForEach(MediaSourcePreference.allCases) { src in
+                            Text(src.rawValue).tag(src)
+                        }
+                    }
+
+                    if settings.mediaSourcePreference == .cider || settings.mediaSourcePreference == .auto {
+                        HStack {
+                            Text("Cider API token")
+                            Spacer()
+                            SecureField("Optional token", text: $settings.ciderAPIToken)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 190)
+                        }
+                    }
+
+                    Toggle("Show synced lyrics beside player", isOn: $settings.enableLyrics)
+                    Toggle("Pin active lyric line beneath closed notch", isOn: $settings.pinLyricsUnderNotch)
+                    Toggle("Use NetEase Cloud Music lyrics fallback", isOn: $settings.allowNetEaseLyricsFallback)
+
+                    Divider()
+
+                    Toggle("System HUDs (Volume, Brightness, Wi-Fi, Charging)", isOn: $settings.enableSystemHUDs)
+                    Toggle("Bluetooth & AirPods connection HUD", isOn: $settings.enableBluetoothHUD)
+                }
+                .padding(6)
+            }
+
+            GroupBox("Lock Screen & Weather") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Show Lock Screen player & widgets on lock", isOn: $settings.enableLockScreenPlayer)
+                    Toggle("Hide while screensaver is active", isOn: $settings.hideLockScreenOnScreensaver)
+
+                    Picker("Lock indicator", selection: $settings.lockScreenStyle) {
+                        ForEach(LockScreenStyle.allCases) { style in
+                            Text(style.rawValue).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    HStack {
+                        Text("Weather city")
+                        Spacer()
+                        TextField("City name", text: $settings.weatherCity)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 180)
+                    }
+
+                    Toggle("Use Fahrenheit (°F)", isOn: $settings.useFahrenheit)
+
+                    HStack {
+                        Button("Preview Lock Screen Overlay") {
+                            coordinator.lockScreenManager.showPreviewOverlay()
+                        }
+                        Spacer()
+                        Button("Refresh Weather") {
+                            coordinator.weatherService.refresh()
+                        }
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox("Calendar, AI & Local RPC") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -305,6 +372,13 @@ public struct SettingsView: View {
                     Text("Parses local logs from Claude Code (~/.claude), Codex (~/.codex), Orca / Antigravity, and Gemini CLI.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+
+                    Divider()
+
+                    Toggle("Enable Local JSON-RPC Server (127.0.0.1:49210)", isOn: $settings.enableLocalRPC)
+                    Text(coordinator.rpcServer.isListening ? "Listening on 127.0.0.1:\(coordinator.rpcServer.port) for external Live Activities" : "Allows local scripts to trigger HUDs, Live Activities, and timers.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(6)
             }
@@ -313,6 +387,9 @@ public struct SettingsView: View {
                 HStack(spacing: 10) {
                     Button("Refresh AI Logs Now") {
                         coordinator.aiMonitor.refresh()
+                    }
+                    Button("Clear Lyrics Cache") {
+                        coordinator.mediaController.lyricsService.clearCache()
                     }
                     Button("Clear File Shelf (\(coordinator.shelfStore.items.count))") {
                         coordinator.shelfStore.clear()
@@ -362,16 +439,57 @@ public struct SettingsView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Text("100% original clean-room Swift & SwiftUI implementation licensed under Apache-2.0. Built for effortless notch telemetry, AI usage tracking, file staging, media control, and focus utilities.")
+            Text("100% original clean-room Swift & SwiftUI implementation licensed under Apache-2.0. Built for effortless notch telemetry, AI usage tracking, file staging, media & synced lyrics, clipboard, calendar, terminal, and focus utilities.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
+                .frame(maxWidth: 400)
+
+            HStack(spacing: 10) {
+                Button("Check for Updates") {
+                    updateService.checkForUpdates()
+                }
+                .disabled(updateService.status == .checking)
+
+                updateStatusView
+            }
 
             Spacer()
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 12)
+    }
+
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updateService.status {
+        case .idle:
+            EmptyView()
+        case .checking:
+            Text("Checking…")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .upToDate(let current):
+            Text("Up to date (v\(current))")
+                .font(.caption)
+                .foregroundStyle(.green)
+        case .updateAvailable(let latest, let url):
+            HStack(spacing: 6) {
+                Text("v\(latest) available")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.blue)
+                if let url {
+                    Button("Download") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    .font(.caption)
+                }
+            }
+        case .failed(let msg):
+            Text(msg)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var displaySelectionBinding: Binding<UInt32> {

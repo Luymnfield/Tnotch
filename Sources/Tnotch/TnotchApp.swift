@@ -43,6 +43,7 @@ struct TnotchEntry {
 final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
     private let coordinator = NotchCoordinator()
     private var notchWindowController: NotchWindowController?
+    private let clipboardPointerController = ClipboardPointerPanelController()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var statusItem: NSStatusItem?
@@ -58,6 +59,10 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.onOpenOnboarding = { [weak self] in
             self?.showOnboarding()
+        }
+        coordinator.onOpenClipboardAtPointer = { [weak self] in
+            guard let self else { return }
+            self.clipboardPointerController.toggleAtPointer(coordinator: self.coordinator)
         }
         coordinator.onQuit = {
             NSApp.terminate(nil)
@@ -86,6 +91,7 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
         coordinator.stopServices()
         coordinator.utilities.disableKeepAwake()
         coordinator.utilities.deactivateCleanScreen()
+        coordinator.utilities.deactivateCleanKeyboard()
     }
 
     private func syncMenuBarExtra() {
@@ -113,6 +119,14 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
         toggle.target = self
         menu.addItem(toggle)
 
+        let clipItem = NSMenuItem(title: "Clipboard at Pointer", action: #selector(openClipboardPointerAction), keyEquivalent: "v")
+        clipItem.target = self
+        menu.addItem(clipItem)
+
+        let lockPreviewItem = NSMenuItem(title: "Preview Lock Screen", action: #selector(previewLockScreenAction), keyEquivalent: "")
+        lockPreviewItem.target = self
+        menu.addItem(lockPreviewItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsAction), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -131,6 +145,14 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleNotchAction() {
         coordinator.toggleExpanded()
+    }
+
+    @objc private func openClipboardPointerAction() {
+        clipboardPointerController.toggleAtPointer(coordinator: coordinator)
+    }
+
+    @objc private func previewLockScreenAction() {
+        coordinator.lockScreenManager.showPreviewOverlay()
     }
 
     @objc private func openSettingsAction() {

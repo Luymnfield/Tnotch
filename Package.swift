@@ -28,6 +28,11 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("IOKit"),
                 .linkedFramework("EventKit"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("CoreWLAN"),
+                .linkedFramework("Network"),
+                .linkedFramework("IOBluetooth"),
                 .linkedFramework("UniformTypeIdentifiers")
             ]
         ),

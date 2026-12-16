@@ -242,3 +242,100 @@ private final class NotchDropContainerView: NSView {
         return pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 }
+
+@MainActor
+public final class ClipboardPointerPanelController {
+    private var panel: ClipboardPopoverPanel?
+    private var clickMonitor: Any?
+
+    public init() {}
+
+    public func toggleAtPointer(coordinator: NotchCoordinator) {
+        if let panel, panel.isVisible {
+            close()
+            return
+        }
+        showAtPointer(coordinator: coordinator)
+    }
+
+    public func showAtPointer(coordinator: NotchCoordinator) {
+        close()
+        let size = NSSize(width: 340, height: 290)
+        let mouse = NSEvent.mouseLocation
+        let screenFrame = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        var originX = mouse.x - size.width / 2
+        var originY = mouse.y - size.height - 12
+        originX = max(screenFrame.minX + 12, min(screenFrame.maxX - size.width - 12, originX))
+        if originY < screenFrame.minY + 12 {
+            originY = min(screenFrame.maxY - size.height - 12, mouse.y + 16)
+        }
+
+        let popoverPanel = ClipboardPopoverPanel(contentRect: NSRect(origin: NSPoint(x: originX, y: originY), size: size))
+        let view = ClipboardTabView(
+            clipboardManager: coordinator.clipboardManager,
+            isDemoMode: false,
+            compactPopover: true,
+            onDismiss: { [weak self] in
+                self?.close()
+            }
+        )
+        .padding(10)
+        .background(Color.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+        )
+
+        popoverPanel.contentViewController = NSHostingController(rootView: view)
+        popoverPanel.onEscape = { [weak self] in
+            self?.close()
+        }
+        popoverPanel.makeKeyAndOrderFront(nil)
+        self.panel = popoverPanel
+
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let p = self.panel else { return }
+                if !p.frame.contains(NSEvent.mouseLocation) {
+                    self.close()
+                }
+            }
+        }
+    }
+
+    public func close() {
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+            self.clickMonitor = nil
+        }
+        panel?.orderOut(nil)
+        panel = nil
+    }
+}
+
+private final class ClipboardPopoverPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    init(contentRect: CGRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+}

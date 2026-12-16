@@ -121,6 +121,17 @@ public final class FileShelfStore: ObservableObject {
         pasteboard.setString(joined, forType: .string)
     }
 
+    public func shareViaAirDrop(_ urls: [URL], from view: NSView? = nil) {
+        let validURLs = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !validURLs.isEmpty,
+              let service = NSSharingService(named: .sendViaAirDrop) else {
+            return
+        }
+        if service.canPerform(withItems: validURLs) {
+            service.perform(withItems: validURLs)
+        }
+    }
+
     private func load() {
         guard let storageURL,
               FileManager.default.fileExists(atPath: storageURL.path),

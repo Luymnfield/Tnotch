@@ -9,6 +9,7 @@ public enum DemoSnapshotRenderer {
 
         let specs: [(filename: String, coordinator: NotchCoordinator, showMenuBarPreview: Bool)] = [
             ("demo-collapsed-standard.png", .demo(isExpanded: false, tab: .overview, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
+            ("demo-collapsed-hud.png", .demo(isExpanded: false, tab: .overview, layoutStyle: .standard, wingMode: .smart, hasNotch: true, hudKind: .bluetooth(deviceName: "AirPods Pro", batteryPercent: 88, leftBattery: 88, rightBattery: 86, caseBattery: 95, symbolName: "airpodspro", isConnected: true)), true),
             ("demo-collapsed-minimal.png", .demo(isExpanded: false, tab: .overview, layoutStyle: .minimalistic, wingMode: .minimal, hasNotch: true), true),
             ("demo-collapsed-external.png", .demo(isExpanded: false, tab: .overview, layoutStyle: .standard, wingMode: .telemetry, hasNotch: false), true),
             ("demo-expanded-overview.png", .demo(isExpanded: true, tab: .overview, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
@@ -17,6 +18,7 @@ public enum DemoSnapshotRenderer {
             ("demo-expanded-shelf.png", .demo(isExpanded: true, tab: .shelf, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-media.png", .demo(isExpanded: true, tab: .media, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-calendar.png", .demo(isExpanded: true, tab: .calendar, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
+            ("demo-expanded-clipboard.png", .demo(isExpanded: true, tab: .clipboard, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-terminal.png", .demo(isExpanded: true, tab: .terminal, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-timer.png", .demo(isExpanded: true, tab: .timer, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true)
         ]

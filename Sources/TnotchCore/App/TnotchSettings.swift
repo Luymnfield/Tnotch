@@ -1,5 +1,5 @@
-import Foundation
 import Combine
+import Foundation
 
 public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
     case overview
@@ -8,6 +8,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
     case shelf
     case media
     case calendar
+    case clipboard
     case terminal
     case timer
 
@@ -21,6 +22,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .shelf: return "Shelf"
         case .media: return "Media"
         case .calendar: return "Calendar"
+        case .clipboard: return "Clipboard"
         case .terminal: return "Terminal"
         case .timer: return "Timer"
         }
@@ -31,11 +33,12 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .overview: return "Unified bento dashboard of key cards"
         case .system: return "CPU, memory, network, disk, and power"
         case .aiUsage: return "Local Claude, Orca, Codex, and Gemini usage"
-        case .shelf: return "Drag-and-drop temporary file staging tray"
-        case .media: return "Apple Music & Spotify playback controls"
+        case .shelf: return "Drag-and-drop file shelf with AirDrop"
+        case .media: return "Multi-source music, synced lyrics, and audio mixer"
         case .calendar: return "Month grid and upcoming macOS Calendar events"
+        case .clipboard: return "Searchable clipboard history with keyboard nav"
         case .terminal: return "Embedded interactive zsh shell"
-        case .timer: return "Focus timer, Keep Awake, and Clean Screen"
+        case .timer: return "Focus timer, Clock sync, Keep Awake, Clean modes"
         }
     }
 
@@ -47,6 +50,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .shelf: return "tray.and.arrow.down.fill"
         case .media: return "music.note"
         case .calendar: return "calendar"
+        case .clipboard: return "doc.on.clipboard"
         case .terminal: return "terminal.fill"
         case .timer: return "timer"
         }
@@ -92,6 +96,13 @@ public enum NotchInteractionMode: String, CaseIterable, Codable, Identifiable, S
         case .clickOnly: return "Click Only"
         }
     }
+}
+
+public enum LockScreenStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case lock = "Lock Icon"
+    case fingerprint = "Touch ID Pulse"
+
+    public var id: String { rawValue }
 }
 
 @MainActor
@@ -152,6 +163,45 @@ public final class TnotchSettings: ObservableObject {
     @Published public var showCalendarInOverview: Bool {
         didSet { defaults.set(showCalendarInOverview, forKey: Keys.showCalendarInOverview) }
     }
+    @Published public var enableSystemHUDs: Bool {
+        didSet { defaults.set(enableSystemHUDs, forKey: Keys.enableSystemHUDs) }
+    }
+    @Published public var enableBluetoothHUD: Bool {
+        didSet { defaults.set(enableBluetoothHUD, forKey: Keys.enableBluetoothHUD) }
+    }
+    @Published public var enableLyrics: Bool {
+        didSet { defaults.set(enableLyrics, forKey: Keys.enableLyrics) }
+    }
+    @Published public var pinLyricsUnderNotch: Bool {
+        didSet { defaults.set(pinLyricsUnderNotch, forKey: Keys.pinLyricsUnderNotch) }
+    }
+    @Published public var allowNetEaseLyricsFallback: Bool {
+        didSet { defaults.set(allowNetEaseLyricsFallback, forKey: Keys.allowNetEaseLyricsFallback) }
+    }
+    @Published public var mediaSourcePreference: MediaSourcePreference {
+        didSet { defaults.set(mediaSourcePreference.rawValue, forKey: Keys.mediaSourcePreference) }
+    }
+    @Published public var ciderAPIToken: String {
+        didSet { defaults.set(ciderAPIToken, forKey: Keys.ciderAPIToken) }
+    }
+    @Published public var enableLockScreenPlayer: Bool {
+        didSet { defaults.set(enableLockScreenPlayer, forKey: Keys.enableLockScreenPlayer) }
+    }
+    @Published public var hideLockScreenOnScreensaver: Bool {
+        didSet { defaults.set(hideLockScreenOnScreensaver, forKey: Keys.hideLockScreenOnScreensaver) }
+    }
+    @Published public var lockScreenStyle: LockScreenStyle {
+        didSet { defaults.set(lockScreenStyle.rawValue, forKey: Keys.lockScreenStyle) }
+    }
+    @Published public var weatherCity: String {
+        didSet { defaults.set(weatherCity, forKey: Keys.weatherCity) }
+    }
+    @Published public var useFahrenheit: Bool {
+        didSet { defaults.set(useFahrenheit, forKey: Keys.useFahrenheit) }
+    }
+    @Published public var enableLocalRPC: Bool {
+        didSet { defaults.set(enableLocalRPC, forKey: Keys.enableLocalRPC) }
+    }
 
     private enum Keys {
         static let interactionMode = "tnotch.interactionMode"
@@ -168,6 +218,19 @@ public final class TnotchSettings: ObservableObject {
         static let enabledTabs = "tnotch.enabledTabs"
         static let defaultOpenTab = "tnotch.defaultOpenTab"
         static let showCalendarInOverview = "tnotch.showCalendarInOverview"
+        static let enableSystemHUDs = "tnotch.enableSystemHUDs"
+        static let enableBluetoothHUD = "tnotch.enableBluetoothHUD"
+        static let enableLyrics = "tnotch.enableLyrics"
+        static let pinLyricsUnderNotch = "tnotch.pinLyricsUnderNotch"
+        static let allowNetEaseLyricsFallback = "tnotch.allowNetEaseLyricsFallback"
+        static let mediaSourcePreference = "tnotch.mediaSourcePreference"
+        static let ciderAPIToken = "tnotch.ciderAPIToken"
+        static let enableLockScreenPlayer = "tnotch.enableLockScreenPlayer"
+        static let hideLockScreenOnScreensaver = "tnotch.hideLockScreenOnScreensaver"
+        static let lockScreenStyle = "tnotch.lockScreenStyle"
+        static let weatherCity = "tnotch.weatherCity"
+        static let useFahrenheit = "tnotch.useFahrenheit"
+        static let enableLocalRPC = "tnotch.enableLocalRPC"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -214,6 +277,21 @@ public final class TnotchSettings: ObservableObject {
 
         self.defaultOpenTab = defaults.string(forKey: Keys.defaultOpenTab).flatMap(NotchTab.init(rawValue:))
         self.showCalendarInOverview = defaults.object(forKey: Keys.showCalendarInOverview) as? Bool ?? true
+        self.enableSystemHUDs = defaults.object(forKey: Keys.enableSystemHUDs) as? Bool ?? true
+        self.enableBluetoothHUD = defaults.object(forKey: Keys.enableBluetoothHUD) as? Bool ?? true
+        self.enableLyrics = defaults.object(forKey: Keys.enableLyrics) as? Bool ?? true
+        self.pinLyricsUnderNotch = defaults.bool(forKey: Keys.pinLyricsUnderNotch)
+        self.allowNetEaseLyricsFallback = defaults.object(forKey: Keys.allowNetEaseLyricsFallback) as? Bool ?? true
+        self.mediaSourcePreference = defaults.string(forKey: Keys.mediaSourcePreference)
+            .flatMap(MediaSourcePreference.init(rawValue:)) ?? .auto
+        self.ciderAPIToken = defaults.string(forKey: Keys.ciderAPIToken) ?? ""
+        self.enableLockScreenPlayer = defaults.bool(forKey: Keys.enableLockScreenPlayer)
+        self.hideLockScreenOnScreensaver = defaults.bool(forKey: Keys.hideLockScreenOnScreensaver)
+        self.lockScreenStyle = defaults.string(forKey: Keys.lockScreenStyle)
+            .flatMap(LockScreenStyle.init(rawValue:)) ?? .lock
+        self.weatherCity = defaults.string(forKey: Keys.weatherCity) ?? "Cupertino"
+        self.useFahrenheit = defaults.bool(forKey: Keys.useFahrenheit)
+        self.enableLocalRPC = defaults.bool(forKey: Keys.enableLocalRPC)
     }
 
     public func isTabEnabled(_ tab: NotchTab) -> Bool {

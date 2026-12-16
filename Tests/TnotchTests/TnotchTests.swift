@@ -334,3 +334,89 @@ final class CalendarAndSettingsTests: XCTestCase {
         XCTAssertEqual(settings.enabledTabs, NotchTab.allCases)
     }
 }
+
+final class ExtendedFeaturesTests: XCTestCase {
+    func testLRCParserStandardAndWordByWord() {
+        let lrc = """
+        [ti:Midnight City]
+        [00:10.50]<00:10.50>Waiting <00:11.20>in <00:11.60>a <00:12.00>car
+        [00:15.00]Simple line
+        """
+        let lines = LRCParser.parse(lrc)
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines[0].time, 10.5, accuracy: 0.01)
+        XCTAssertEqual(lines[0].words.count, 4)
+        XCTAssertEqual(lines[0].words[1].startTime, 11.2, accuracy: 0.01)
+        XCTAssertEqual(lines[1].text, "Simple line")
+    }
+
+    @MainActor
+    func testClipboardManagerFilterAndNavigation() {
+        let mgr = ClipboardManager(storageURL: nil, loadExisting: false, isDemo: true)
+        mgr.addEntry(ClipboardEntry(kind: .text, text: "first item", appName: "Notes"))
+        mgr.addEntry(ClipboardEntry(kind: .link, text: "https://apple.com", appName: "Safari"))
+        mgr.addEntry(ClipboardEntry(kind: .text, text: "swift test", appName: "Terminal"))
+
+        XCTAssertEqual(mgr.items.count, 3)
+        XCTAssertEqual(mgr.selectedIndex, 0)
+
+        mgr.moveSelection(delta: 1)
+        XCTAssertEqual(mgr.selectedIndex, 1)
+
+        mgr.searchQuery = "apple"
+        XCTAssertEqual(mgr.filteredItems.count, 1)
+        XCTAssertEqual(mgr.filteredItems.first?.kind, .link)
+    }
+
+    func testClockAppTimerMirroringParser() {
+        let suite = "com.toolula.tnotch.clocktest.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let now = Date()
+        let fireDate = now.addingTimeInterval(420)
+        defaults.set([
+            "MTTimers": [
+                [
+                    "$MTTimer": [
+                        "MTTimerID": "t-1",
+                        "MTTimerState": 3,
+                        "MTTimerDuration": 600.0,
+                        "MTTimerTitle": "Tea",
+                        "MTTimerFireTime": [
+                            "$MTTimerDate": ["MTTimerDate": fireDate]
+                        ]
+                    ]
+                ]
+            ]
+        ], forKey: "MTTimers")
+
+        let timers = UtilitiesManager.readClockAppTimers(defaults: defaults, now: now)
+        XCTAssertEqual(timers.count, 1)
+        XCTAssertEqual(timers[0].title, "Tea")
+        XCTAssertTrue(timers[0].isRunning)
+        XCTAssertEqual(timers[0].remainingSeconds, 420, accuracy: 1.0)
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    @MainActor
+    func testJSONRPCDispatcherAndHelpers() throws {
+        let coord = NotchCoordinator.demo()
+        let rpc = TnotchRPCServer(coordinator: coord)
+
+        let pingData = Data("{\"jsonrpc\":\"2.0\",\"method\":\"tnotch.ping\",\"id\":1}".utf8)
+        let pingResp = try JSONSerialization.jsonObject(with: rpc.handleRPCData(pingData)) as? [String: Any]
+        let pingResult = pingResp?["result"] as? [String: Any]
+        XCTAssertEqual(pingResult?["app"] as? String, "Tnotch")
+
+        let hudReq = Data("{\"jsonrpc\":\"2.0\",\"method\":\"tnotch.showHUD\",\"params\":{\"title\":\"Build OK\"},\"id\":2}".utf8)
+        _ = rpc.handleRPCData(hudReq)
+        XCTAssertEqual(coord.hudService.activeHUD?.title, "Build OK")
+
+        let actReq = Data("{\"jsonrpc\":\"2.0\",\"method\":\"tnotch.setLiveActivity\",\"params\":{\"title\":\"CI\",\"subtitle\":\"Passing\"},\"id\":3}".utf8)
+        _ = rpc.handleRPCData(actReq)
+        XCTAssertEqual(coord.hudService.customLiveActivity?.title, "CI")
+
+        XCTAssertEqual(BluetoothDeviceMonitor.symbolForDevice(name: "AirPods Pro"), "airpodspro")
+        XCTAssertTrue(UpdateService.compareVersions("1.2.0", isGreaterThan: "1.0.9"))
+        XCTAssertFalse(UpdateService.compareVersions("1.0.0", isGreaterThan: "1.0.0"))
+    }
+}

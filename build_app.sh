@@ -75,6 +75,8 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <string>Tnotch displays your upcoming calendar events and schedule inside the notch.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Tnotch displays your upcoming calendar events and schedule inside the notch.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Tnotch displays battery and connection HUDs when Bluetooth headphones or accessories connect.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Tnotch uses Apple Events to display track info and control playback in Apple Music or Spotify.</string>
     <key>NSHighResolutionCapable</key>
