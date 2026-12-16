@@ -209,7 +209,7 @@ public struct ExpandedNotchContent: View {
 
     /// Full-width tab switcher positioned cleanly below the hardware notch safe zone.
     private var fullWidthTabStrip: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2.5) {
             ForEach(settings.enabledTabs) { tab in
                 let isSelected = coordinator.activeTab == tab
                 Button {
@@ -217,14 +217,14 @@ public struct ExpandedNotchContent: View {
                         coordinator.activeTab = tab
                     }
                 } label: {
-                    HStack(spacing: 4.5) {
+                    HStack(spacing: 4) {
                         Image(systemName: tab.symbolName)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 9.5, weight: .semibold))
                         Text(compactTabLabel(tab))
-                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 8.5)
+                    .padding(.horizontal, 6.5)
                     .padding(.vertical, 4.5)
                     .frame(maxWidth: settings.enabledTabs.count <= 6 ? .infinity : nil)
                     .foregroundStyle(isSelected ? .white : .white.opacity(0.54))
@@ -251,13 +251,7 @@ public struct ExpandedNotchContent: View {
     }
 
     private func compactTabLabel(_ tab: NotchTab) -> String {
-        switch tab {
-        case .aiUsage: return "AI"
-        case .calendar: return "Cal"
-        case .clipboard: return "Clip"
-        case .terminal: return "Term"
-        default: return tab.title
-        }
+        L10n.string(tab.localizationKey, language: settings.appLanguage)
     }
 
     @ViewBuilder
@@ -268,29 +262,41 @@ public struct ExpandedNotchContent: View {
         case .system:
             SystemTabView(systemMonitor: systemMonitor)
         case .aiUsage:
-            AIUsageTabView(aiMonitor: aiMonitor)
+            AIUsageTabView(aiMonitor: aiMonitor, cloudQuota: coordinator.cloudAIQuota, settings: settings)
         case .shelf:
-            ShelfTabView(shelfStore: shelfStore, isDragTargeted: coordinator.isDragTargeted)
+            ShelfTabView(shelfStore: shelfStore, localSend: coordinator.localSend, settings: settings, isDragTargeted: coordinator.isDragTargeted)
         case .media:
             MediaTabView(
                 mediaController: mediaController,
                 hudService: hudService,
                 audioMixer: audioMixer,
                 enableLyrics: settings.enableLyrics,
-                isDemoMode: coordinator.isDemoMode
+                isDemoMode: coordinator.isDemoMode,
+                onToggleFullScreenArtwork: {
+                    coordinator.fullScreenArtwork.toggle(mediaController: mediaController)
+                }
             )
         case .calendar:
-            CalendarTabView(calendarService: calendarService, isDemoMode: coordinator.isDemoMode)
+            CalendarTabView(calendarService: calendarService, settings: settings, isDemoMode: coordinator.isDemoMode)
         case .clipboard:
             ClipboardTabView(
                 clipboardManager: clipboardManager,
                 isDemoMode: coordinator.isDemoMode,
+                useMaccy: settings.useMaccyClipboard,
                 onOpenAtPointer: coordinator.onOpenClipboardAtPointer
             )
         case .terminal:
-            TerminalTabView(terminalService: terminalService, isDemoMode: coordinator.isDemoMode)
+            TerminalTabView(
+                terminalService: terminalService,
+                isDemoMode: coordinator.isDemoMode,
+                onPopOut: {
+                    coordinator.terminalPopOut.togglePopOut(coordinator: coordinator)
+                }
+            )
         case .timer:
             TimerUtilitiesTabView(utilities: utilities)
+        case .tools:
+            ToolsTabView(coordinator: coordinator)
         }
     }
 }
@@ -445,7 +451,8 @@ struct OverviewTabView: View {
 
             // Right: Calendar / Shelf + Quick Terminal
             VStack(spacing: 10) {
-                if settings.showCalendarInOverview {
+                let showCalendar = settings.showCalendarInOverview && !(settings.hideCalendarWhenMusicPlays && mediaController.state.isPlaying)
+                if showCalendar {
                     Button {
                         withAnimation(coordinator.tabSwitchAnimation) {
                             coordinator.activeTab = .calendar
@@ -585,15 +592,55 @@ struct SystemTabView: View {
     var body: some View {
         let s = systemMonitor.snapshot
         HStack(spacing: 10) {
-            TelemetryDetailCard(
-                title: "CPU Load",
-                icon: "cpu",
-                tint: TnotchPalette.ice,
-                primaryValue: TelemetryFormatter.formatPercent(s.cpuPercent),
-                subtitle: String(format: "Usr %.0f%% · Sys %.0f%%", s.userCPUPercent, s.systemCPUPercent),
-                history: systemMonitor.cpuHistory,
-                maxScale: 100
-            )
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(TnotchPalette.ice)
+                    Text("CPU")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Spacer()
+                    if let temp = s.cpuTemperatureC {
+                        Text(String(format: "%.0f°C", temp))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(temp > 75 ? TnotchPalette.amber : .white.opacity(0.55))
+                    }
+                }
+
+                Text(TelemetryFormatter.formatPercent(s.cpuPercent))
+                    .font(.system(size: 18, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.95))
+
+                Text(String(format: "Usr %.0f%% · Sys %.0f%%%@", s.userCPUPercent, s.systemCPUPercent, s.cpuFrequencyGHz.map { String(format: " · %.1fGHz", $0) } ?? ""))
+                    .font(.system(size: 9.5))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.52))
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                if !s.perCoreCPUPercents.isEmpty {
+                    HStack(alignment: .bottom, spacing: 2.5) {
+                        ForEach(Array(s.perCoreCPUPercents.prefix(16).enumerated()), id: \.offset) { _, pct in
+                            let h = max(3.0, min(26.0, CGFloat(pct / 100.0) * 26.0))
+                            Capsule(style: .continuous)
+                                .fill(pct > 75 ? TnotchPalette.amber : TnotchPalette.ice.opacity(0.85))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: h)
+                        }
+                    }
+                    .frame(height: 28, alignment: .bottom)
+                } else {
+                    SparklineView(values: systemMonitor.cpuHistory, maxScale: 100, tint: TnotchPalette.ice)
+                        .frame(height: 28)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .notchGlassCard(cornerRadius: 14)
 
             TelemetryDetailCard(
                 title: "Memory",
@@ -788,17 +835,21 @@ struct SparklineView: View {
 
 struct AIUsageTabView: View {
     @ObservedObject var aiMonitor: AIUsageMonitor
+    @ObservedObject var cloudQuota: CloudAIQuotaService
+    @ObservedObject var settings: TnotchSettings
 
     var body: some View {
         let snap = aiMonitor.snapshot
-        VStack(spacing: 10) {
+        let totalCost = snap.providers.reduce(0.0) { $0 + $1.estimatedTodayCostUSD }
+        let ratio = settings.aiShowRemainingQuota ? max(0, 1.0 - snap.fiveHourProgress) : snap.fiveHourProgress
+        VStack(spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Today Total")
+                    Text(totalCost > 0.01 ? String(format: "Today · ~$%.2f", totalCost) : "Today Total")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.white.opacity(0.58))
                     Text(TelemetryFormatter.formatTokenCount(snap.totalTodayTokens))
-                        .font(.system(size: 17.5, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                 }
@@ -807,17 +858,20 @@ struct AIUsageTabView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text("5-Hour Rolling Window")
+                        Text(settings.aiShowRemainingQuota ? "5h Remaining Quota" : "5-Hour Rolling Window")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.68))
                         Spacer()
-                        Text("\(TelemetryFormatter.formatTokenCount(snap.totalFiveHourTokens)) / \(TelemetryFormatter.formatTokenCount(snap.fiveHourBudget))")
+                        let metricValue = settings.aiShowRemainingQuota
+                            ? max(0, snap.fiveHourBudget - snap.totalFiveHourTokens)
+                            : snap.totalFiveHourTokens
+                        Text("\(TelemetryFormatter.formatTokenCount(metricValue)) / \(TelemetryFormatter.formatTokenCount(snap.fiveHourBudget))")
                             .font(.system(size: 10.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(TnotchPalette.lavender)
                     }
                     CapsuleProgressBar(
-                        value: snap.fiveHourProgress,
+                        value: ratio,
                         tint: snap.fiveHourProgress > 0.85 ? TnotchPalette.amber : TnotchPalette.lavender,
                         height: 5
                     )
@@ -851,15 +905,44 @@ struct AIUsageTabView: View {
                         .background(Circle().fill(Color.white.opacity(0.09)))
                 }
                 .buttonStyle(TnotchSpringButtonStyle())
-                .help("Rescan local AI logs")
+                .help("Rescan AI logs & quotas")
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             .notchGlassCard(cornerRadius: 14)
 
             HStack(spacing: 8) {
                 ForEach(snap.providers) { summary in
-                    AIProviderCard(summary: summary)
+                    AIProviderCard(
+                        summary: summary,
+                        planBadge: summary.provider == .claude ? cloudQuota.claudePlanBadge : nil
+                    )
+                }
+            }
+
+            if !cloudQuota.cards.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(cloudQuota.cards.prefix(4)) { card in
+                        HStack(spacing: 6) {
+                            Image(systemName: card.provider.symbolName)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(card.isLowBalance ? TnotchPalette.rose : TnotchPalette.ice)
+                            Text(card.title)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .lineLimit(1)
+                            Spacer(minLength: 2)
+                            Text(card.primaryMetric)
+                                .font(.system(size: 10, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(card.isLowBalance ? TnotchPalette.rose : TnotchPalette.sage)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity)
+                        .notchGlassCard(cornerRadius: 9)
+                    }
                 }
             }
         }
@@ -869,9 +952,10 @@ struct AIUsageTabView: View {
 
 struct AIProviderCard: View {
     let summary: AIProviderUsageSummary
+    var planBadge: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: summary.provider.symbolName)
                     .font(.system(size: 10.5))
@@ -879,6 +963,14 @@ struct AIProviderCard: View {
                 Text(summary.provider.shortName)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
+                if let planBadge {
+                    Text(planBadge)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(TnotchPalette.amber)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(TnotchPalette.amber.opacity(0.14), in: Capsule())
+                }
                 Spacer()
                 if summary.isActiveRecently {
                     Circle()
@@ -888,14 +980,20 @@ struct AIProviderCard: View {
             }
 
             Text(TelemetryFormatter.formatTokenCount(summary.todayTokens))
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: 15.5, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(.white)
 
-            Text("5h: \(TelemetryFormatter.formatTokenCount(summary.fiveHourTokens))")
-                .font(.system(size: 10))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.62))
+            HStack(spacing: 4) {
+                Text("5h: \(TelemetryFormatter.formatTokenCount(summary.fiveHourTokens))")
+                if summary.estimatedTodayCostUSD > 0.01 {
+                    Text(String(format: "· $%.2f", summary.estimatedTodayCostUSD))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+            }
+            .font(.system(size: 9.5))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.62))
 
             Spacer(minLength: 0)
 
@@ -905,7 +1003,7 @@ struct AIProviderCard: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .padding(11)
+        .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .notchGlassCard(cornerRadius: 13)
     }
@@ -924,23 +1022,71 @@ struct AIProviderCard: View {
 
 struct ShelfTabView: View {
     @ObservedObject var shelfStore: FileShelfStore
+    @ObservedObject var localSend: LocalSendService
+    @ObservedObject var settings: TnotchSettings
     let isDragTargeted: Bool
 
+    @State private var marqueeStart: CGPoint?
+    @State private var marqueeCurrent: CGPoint?
+    @State private var itemFrames: [UUID: CGRect] = [:]
+    @State private var showLocalSendPopover = false
+
     var body: some View {
+        let selectedURLs = shelfStore.items
+            .filter { shelfStore.selectedIDs.isEmpty ? true : shelfStore.selectedIDs.contains($0.id) }
+            .map(\.url)
+
         VStack(spacing: 8) {
-            HStack {
+            HStack(spacing: 6) {
                 Label(
-                    shelfStore.items.isEmpty ? "Drop files onto the notch to stage them" : "\(shelfStore.items.count) staged item(s) — drag out to any app",
+                    shelfStore.conversionNote ?? (shelfStore.items.isEmpty ? "Drop files onto the notch to stage them" : "\(shelfStore.items.count) staged — drag out (\(settings.shelfMoveOnDragOut ? "Move" : "Copy"))"),
                     systemImage: isDragTargeted ? "arrow.down.doc.fill" : "tray.and.arrow.down.fill"
                 )
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(isDragTargeted ? TnotchPalette.ice : .white.opacity(0.75))
+                .lineLimit(1)
 
                 Spacer()
 
                 if !shelfStore.items.isEmpty {
                     Button {
-                        shelfStore.shareViaAirDrop(shelfStore.items.map(\.url))
+                        showLocalSendPopover.toggle()
+                    } label: {
+                        Label("LocalSend", systemImage: "paperplane.fill")
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(TnotchPalette.sage)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(TnotchPalette.sage.opacity(0.12), in: Capsule())
+                    .popover(isPresented: $showLocalSendPopover, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Send via LocalSend")
+                                .font(.system(size: 11, weight: .semibold))
+                            if localSend.peers.isEmpty {
+                                Text("No nearby LocalSend devices found on LAN.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(localSend.peers) { peer in
+                                    Button {
+                                        localSend.sendFiles(selectedURLs, to: peer)
+                                        showLocalSendPopover = false
+                                    } label: {
+                                        Label("\(peer.alias) (\(peer.ipAddress))", systemImage: peer.symbolName)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .padding(10)
+                        .frame(minWidth: 210)
+                    }
+
+                    Button {
+                        shelfStore.shareViaAirDrop(selectedURLs)
                     } label: {
                         Label("AirDrop", systemImage: "dot.radiowaves.up.forward")
                     }
@@ -961,8 +1107,12 @@ struct ShelfTabView: View {
                     .padding(.vertical, 4)
                     .background(Color.white.opacity(0.08), in: Capsule())
 
-                    Button("Clear") {
-                        shelfStore.clear()
+                    Button(shelfStore.selectedIDs.isEmpty ? "Clear" : "Remove (\(shelfStore.selectedIDs.count))") {
+                        if shelfStore.selectedIDs.isEmpty {
+                            shelfStore.clear()
+                        } else {
+                            shelfStore.removeSelected()
+                        }
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
                     .font(.system(size: 10.5, weight: .medium))
@@ -994,38 +1144,91 @@ struct ShelfTabView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if shelfStore.items.count <= 4 {
-                HStack(spacing: 8) {
-                    ForEach(shelfStore.items) { item in
-                        ShelfFileCard(item: item, store: shelfStore, fillsWidth: true)
-                    }
-                    if shelfStore.items.count < 4 {
-                        Spacer(minLength: 0)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(shelfStore.items) { item in
-                            ShelfFileCard(item: item, store: shelfStore, fillsWidth: false)
+                ZStack(alignment: .topLeading) {
+                    Group {
+                        if shelfStore.items.count <= 4 {
+                            HStack(spacing: 8) {
+                                ForEach(shelfStore.items) { item in
+                                    ShelfFileCard(item: item, store: shelfStore, moveOnDragOut: settings.shelfMoveOnDragOut, fillsWidth: true)
+                                        .background(GeometryReader { geo in
+                                            Color.clear.preference(key: ShelfFramePrefKey.self, value: [item.id: geo.frame(in: .named("ShelfCanvas"))])
+                                        })
+                                }
+                                if shelfStore.items.count < 4 { Spacer(minLength: 0) }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(shelfStore.items) { item in
+                                        ShelfFileCard(item: item, store: shelfStore, moveOnDragOut: settings.shelfMoveOnDragOut, fillsWidth: false)
+                                            .background(GeometryReader { geo in
+                                                Color.clear.preference(key: ShelfFramePrefKey.self, value: [item.id: geo.frame(in: .named("ShelfCanvas"))])
+                                            })
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .coordinateSpace(name: "ShelfCanvas")
+                    .onPreferenceChange(ShelfFramePrefKey.self) { itemFrames = $0 }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 10, coordinateSpace: .named("ShelfCanvas"))
+                            .onChanged { value in
+                                marqueeStart = value.startLocation
+                                marqueeCurrent = value.location
+                                let rect = normalizedRect(value.startLocation, value.location)
+                                let hits = Set(itemFrames.filter { $0.value.intersects(rect) }.map(\.key))
+                                shelfStore.setSelection(hits, additive: NSEvent.modifierFlags.contains(.shift))
+                            }
+                            .onEnded { _ in
+                                marqueeStart = nil
+                                marqueeCurrent = nil
+                            }
+                    )
+
+                    if let start = marqueeStart, let end = marqueeCurrent {
+                        let rect = normalizedRect(start, end)
+                        Rectangle()
+                            .fill(TnotchPalette.ice.opacity(0.16))
+                            .overlay(Rectangle().strokeBorder(TnotchPalette.ice.opacity(0.65), lineWidth: 1))
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                            .allowsHitTesting(false)
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .padding(.vertical, 2)
+    }
+
+    private func normalizedRect(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+        CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+    }
+}
+
+private struct ShelfFramePrefKey: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
     }
 }
 
 struct ShelfFileCard: View {
     let item: ShelfFileItem
     @ObservedObject var store: FileShelfStore
+    var moveOnDragOut: Bool = false
     var fillsWidth: Bool = false
+    @State private var isHovered = false
 
     var body: some View {
+        let isSelected = store.selectedIDs.contains(item.id)
+        let convertTargets = FileConverterService.availableTargets(for: item.url)
+
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 Image(nsImage: iconForItem)
@@ -1033,14 +1236,17 @@ struct ShelfFileCard: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 28, height: 28)
                 Spacer()
-                Button {
-                    store.remove(item)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
+                if isHovered || isSelected {
+                    Button {
+                        store.remove(item)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.70))
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .accessibilityLabel("Remove \(item.name)")
                 }
-                .buttonStyle(TnotchSpringButtonStyle())
             }
 
             Text(item.name)
@@ -1090,9 +1296,35 @@ struct ShelfFileCard: View {
         }
         .padding(11)
         .frame(minWidth: 122, maxWidth: fillsWidth ? .infinity : 140, minHeight: 122, maxHeight: 128, alignment: .leading)
-        .notchGlassCard(cornerRadius: 13)
+        .notchGlassCard(cornerRadius: 13, accent: isSelected ? TnotchPalette.ice : nil)
+        .onHover { isHovered = $0 }
+        .onTapGesture {
+            store.toggleSelection(item, additive: NSEvent.modifierFlags.contains(.shift))
+        }
+        .contextMenu {
+            Button("Reveal in Finder") { store.revealInFinder(item) }
+            Button("Copy Path") { store.copyPath(item) }
+            Button("AirDrop") { store.shareViaAirDrop([item.url]) }
+            if !convertTargets.isEmpty {
+                Menu("Convert To") {
+                    ForEach(convertTargets) { target in
+                        Button(target.rawValue) {
+                            store.convert(item, to: target)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Remove from Shelf", role: .destructive) { store.remove(item) }
+        }
         .onDrag {
-            NSItemProvider(object: item.url as NSURL)
+            let provider = NSItemProvider(object: item.url as NSURL)
+            if moveOnDragOut {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    store.remove(item)
+                }
+            }
+            return provider
         }
     }
 
@@ -1120,15 +1352,18 @@ struct MediaTabView: View {
     @ObservedObject var audioMixer: AudioMixerService
     var enableLyrics: Bool = true
     var isDemoMode: Bool = false
+    var onToggleFullScreenArtwork: (() -> Void)? = nil
 
     @State private var showMixer = false
+    @State private var showAirPlayPopover = false
 
     init(
         mediaController: MediaController,
         hudService: SystemHUDService,
         audioMixer: AudioMixerService,
         enableLyrics: Bool = true,
-        isDemoMode: Bool = false
+        isDemoMode: Bool = false,
+        onToggleFullScreenArtwork: (() -> Void)? = nil
     ) {
         self.mediaController = mediaController
         self.lyricsService = mediaController.lyricsService
@@ -1136,6 +1371,7 @@ struct MediaTabView: View {
         self.audioMixer = audioMixer
         self.enableLyrics = enableLyrics
         self.isDemoMode = isDemoMode
+        self.onToggleFullScreenArtwork = onToggleFullScreenArtwork
     }
 
     var body: some View {
@@ -1154,6 +1390,59 @@ struct MediaTabView: View {
                                 .tracking(0.8)
                                 .foregroundStyle(TnotchPalette.ice)
                             Spacer()
+                            if let onToggleFullScreenArtwork {
+                                Button {
+                                    onToggleFullScreenArtwork()
+                                } label: {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.75))
+                                        .frame(width: 22, height: 22)
+                                        .background(Color.white.opacity(0.08), in: Circle())
+                                }
+                                .buttonStyle(TnotchSpringButtonStyle())
+                                .help("Full-Screen Album Backdrop")
+                            }
+
+                            if !mediaController.airPlayRoutes.isEmpty {
+                                Button {
+                                    showAirPlayPopover.toggle()
+                                } label: {
+                                    Image(systemName: "airplayaudio")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(TnotchPalette.ice)
+                                        .frame(width: 22, height: 22)
+                                        .background(Color.white.opacity(0.08), in: Circle())
+                                }
+                                .buttonStyle(TnotchSpringButtonStyle())
+                                .help("AirPlay Output")
+                                .popover(isPresented: $showAirPlayPopover, arrowEdge: .bottom) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("AirPlay Audio Output")
+                                            .font(.system(size: 11, weight: .semibold))
+                                        ForEach(mediaController.airPlayRoutes) { route in
+                                            Button {
+                                                mediaController.selectAirPlayRoute(route)
+                                                showAirPlayPopover = false
+                                            } label: {
+                                                HStack {
+                                                    Image(systemName: route.kindSymbol)
+                                                    Text(route.name)
+                                                    Spacer()
+                                                    if route.isSelected {
+                                                        Image(systemName: "checkmark")
+                                                            .foregroundStyle(.blue)
+                                                    }
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(10)
+                                    .frame(minWidth: 200)
+                                }
+                            }
+
                             Button {
                                 audioMixer.refreshActiveAudioApps()
                                 showMixer = true
@@ -1510,6 +1799,7 @@ struct AlbumArtThumb: View {
 
 struct CalendarTabView: View {
     @ObservedObject var calendarService: CalendarService
+    @ObservedObject var settings: TnotchSettings
     var isDemoMode: Bool = false
 
     private let weekdayLabels = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
@@ -1517,92 +1807,142 @@ struct CalendarTabView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            // Left: Month Calendar Grid
-            VStack(spacing: 6) {
-                HStack {
-                    Text(monthTitle(calendarService.displayedMonth))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                    Spacer()
-                    Button {
-                        calendarService.shiftMonth(-1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .frame(width: 20, height: 20)
-                            .background(Color.white.opacity(0.07), in: Circle())
-                    }
-                    .buttonStyle(TnotchSpringButtonStyle())
-
-                    Button {
-                        calendarService.displayedMonth = Date()
-                        calendarService.selectedDate = Date()
-                    } label: {
-                        Text("Today")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.76))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.07), in: Capsule())
-                    }
-                    .buttonStyle(TnotchSpringButtonStyle())
-
-                    Button {
-                        calendarService.shiftMonth(1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .frame(width: 20, height: 20)
-                            .background(Color.white.opacity(0.07), in: Circle())
-                    }
-                    .buttonStyle(TnotchSpringButtonStyle())
-                }
-
-                LazyVGrid(columns: columns, spacing: 2) {
-                    ForEach(weekdayLabels, id: \.self) { wd in
-                        Text(wd)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.42))
-                            .frame(height: 13)
-                    }
-
-                    ForEach(calendarService.monthGridDays) { day in
-                        let isSelected = Calendar.current.isDate(day.date, inSameDayAs: calendarService.selectedDate)
-                        Button {
-                            calendarService.selectedDate = day.date
-                        } label: {
-                            VStack(spacing: 1) {
-                                Text("\(day.dayNumber)")
-                                    .font(.system(size: 10, weight: day.isToday || isSelected ? .bold : .regular))
-                                    .monospacedDigit()
-                                    .foregroundStyle(dayForeground(day: day, isSelected: isSelected))
-                                Circle()
-                                    .fill(day.hasEvents ? TnotchPalette.ice.opacity(day.isToday ? 0.95 : 0.75) : .clear)
-                                    .frame(width: 3, height: 3)
+            // Left: Date Picker (Month / Week / 3-Day) — hideable for minimal Agenda-only view
+            if settings.showCalendarDatePicker {
+                VStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Text(monthTitle(calendarService.displayedMonth))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .lineLimit(1)
+                        Spacer()
+                        HStack(spacing: 2) {
+                            ForEach(CalendarViewMode.allCases) { m in
+                                let active = settings.calendarViewMode == m
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        settings.calendarViewMode = m
+                                    }
+                                } label: {
+                                    Text(m == .threeDays ? "3D" : (m == .week ? "Wk" : "Mo"))
+                                        .font(.system(size: 9, weight: active ? .bold : .medium))
+                                        .foregroundStyle(active ? .white : .white.opacity(0.55))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(active ? Color.white.opacity(0.16) : Color.clear, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 20)
-                            .background {
-                                if day.isToday {
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(Color.white.opacity(0.86))
-                                } else if isSelected {
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(Color.white.opacity(0.14))
+                        }
+                        .padding(2)
+                        .background(Color.white.opacity(0.06), in: Capsule())
+                    }
+
+                    if settings.calendarViewMode == .month {
+                        HStack(spacing: 4) {
+                            Spacer()
+                            Button { calendarService.shiftMonth(-1) } label: {
+                                Image(systemName: "chevron.left").font(.system(size: 9, weight: .semibold))
+                                    .frame(width: 18, height: 18).background(Color.white.opacity(0.07), in: Circle())
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+
+                            Button("Today") {
+                                calendarService.displayedMonth = Date()
+                                calendarService.selectedDate = Date()
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+                            .font(.system(size: 9, weight: .medium))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.white.opacity(0.07), in: Capsule())
+
+                            Button { calendarService.shiftMonth(1) } label: {
+                                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                                    .frame(width: 18, height: 18).background(Color.white.opacity(0.07), in: Circle())
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+                        }
+                        .foregroundStyle(.white.opacity(0.75))
+
+                        LazyVGrid(columns: columns, spacing: 2) {
+                            ForEach(weekdayLabels, id: \.self) { wd in
+                                Text(wd)
+                                    .font(.system(size: 8.5, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.42))
+                                    .frame(height: 12)
+                            }
+
+                            ForEach(calendarService.monthGridDays) { day in
+                                let isSelected = Calendar.current.isDate(day.date, inSameDayAs: calendarService.selectedDate)
+                                VStack(spacing: 1) {
+                                    Text("\(day.dayNumber)")
+                                        .font(.system(size: 9.5, weight: day.isToday || isSelected ? .bold : .regular))
+                                        .monospacedDigit()
+                                        .foregroundStyle(dayForeground(day: day, isSelected: isSelected))
+                                    Circle()
+                                        .fill(day.hasEvents ? TnotchPalette.ice.opacity(day.isToday ? 0.95 : 0.75) : .clear)
+                                        .frame(width: 3, height: 3)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 18)
+                                .background {
+                                    if day.isToday {
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.86))
+                                    } else if isSelected {
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.14))
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture(count: 2) {
+                                    calendarService.openDayInExternalCalendar(day.date, app: settings.calendarExternalApp)
+                                }
+                                .onTapGesture {
+                                    calendarService.selectedDate = day.date
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                    } else {
+                        let days = CalendarService.periodDays(for: settings.calendarViewMode, referenceDate: calendarService.selectedDate)
+                        HStack(spacing: 5) {
+                            ForEach(days, id: \.self) { d in
+                                let isSel = Calendar.current.isDate(d, inSameDayAs: calendarService.selectedDate)
+                                let isToday = Calendar.current.isDateInToday(d)
+                                let count = calendarService.events(on: d).count
+                                VStack(spacing: 4) {
+                                    Text(shortWeekday(d))
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(isToday ? .black.opacity(0.75) : .white.opacity(0.5))
+                                    Text("\(Calendar.current.component(.day, from: d))")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(isToday ? .black : .white)
+                                    Circle()
+                                        .fill(count > 0 ? TnotchPalette.ice : .clear)
+                                        .frame(width: 4, height: 4)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(isToday ? Color.white.opacity(0.88) : (isSel ? Color.white.opacity(0.15) : Color.white.opacity(0.04)))
+                                )
+                                .onTapGesture(count: 2) {
+                                    calendarService.openDayInExternalCalendar(d, app: settings.calendarExternalApp)
+                                }
+                                .onTapGesture {
+                                    calendarService.selectedDate = d
+                                }
+                            }
+                        }
+                        .padding(.top, 6)
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .padding(10)
+                .frame(width: 248)
+                .frame(maxHeight: .infinity)
+                .notchGlassCard(cornerRadius: 14)
             }
-            .padding(11)
-            .frame(width: 242)
-            .frame(maxHeight: .infinity)
-            .notchGlassCard(cornerRadius: 14)
 
             // Right: Selected Day Agenda
             VStack(alignment: .leading, spacing: 8) {
@@ -1680,6 +2020,34 @@ struct CalendarTabView: View {
                             }
                         }
                     }
+
+                    if !calendarService.reminders.isEmpty {
+                        Divider().overlay(Color.white.opacity(0.08))
+                        HStack(spacing: 6) {
+                            Image(systemName: "checklist")
+                                .font(.system(size: 10))
+                                .foregroundStyle(TnotchPalette.lavender)
+                            ForEach(calendarService.reminders.prefix(2)) { rem in
+                                Button {
+                                    calendarService.toggleReminderComplete(rem)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: rem.isCompleted ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 9.5))
+                                        Text(rem.title)
+                                            .font(.system(size: 9.5, weight: .medium))
+                                            .strikethrough(rem.isCompleted)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.white.opacity(0.06), in: Capsule())
+                                    .foregroundStyle(.white.opacity(rem.isCompleted ? 0.42 : 0.85))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
             }
             .padding(12)
@@ -1687,6 +2055,12 @@ struct CalendarTabView: View {
             .notchGlassCard(cornerRadius: 14)
         }
         .padding(.vertical, 2)
+    }
+
+    private func shortWeekday(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "EEE"
+        return f.string(from: date)
     }
 
     private func dayForeground(day: CalendarMonthDay, isSelected: Bool) -> Color {
@@ -1770,6 +2144,7 @@ public struct ClipboardTabView: View {
     @ObservedObject var clipboardManager: ClipboardManager
     var isDemoMode: Bool = false
     var compactPopover: Bool = false
+    var useMaccy: Bool = false
     var onOpenAtPointer: (() -> Void)? = nil
     var onDismiss: (() -> Void)? = nil
 
@@ -1777,12 +2152,14 @@ public struct ClipboardTabView: View {
         clipboardManager: ClipboardManager,
         isDemoMode: Bool = false,
         compactPopover: Bool = false,
+        useMaccy: Bool = false,
         onOpenAtPointer: (() -> Void)? = nil,
         onDismiss: (() -> Void)? = nil
     ) {
         self.clipboardManager = clipboardManager
         self.isDemoMode = isDemoMode
         self.compactPopover = compactPopover
+        self.useMaccy = useMaccy
         self.onOpenAtPointer = onOpenAtPointer
         self.onDismiss = onDismiss
     }
@@ -1818,6 +2195,20 @@ public struct ClipboardTabView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                if useMaccy {
+                    Button {
+                        _ = clipboardManager.openMaccyIfInstalled()
+                    } label: {
+                        Label("Maccy", systemImage: "arrow.up.forward.app")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(TnotchPalette.ice)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(TnotchPalette.ice.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                }
 
                 if !compactPopover, let onOpenAtPointer {
                     Button {
@@ -1904,6 +2295,16 @@ public struct ClipboardTabView: View {
                         .font(.system(size: 9.5))
                         .foregroundStyle(.white.opacity(0.45))
                 }
+
+                Button {
+                    clipboardManager.remove(entry)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.42))
+                }
+                .buttonStyle(.plain)
+                .help("Delete item")
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
@@ -1913,6 +2314,9 @@ public struct ClipboardTabView: View {
             )
         }
         .buttonStyle(.plain)
+        .onDrag {
+            clipboardManager.itemProvider(for: entry)
+        }
     }
 
     private func iconForKind(_ kind: ClipboardItemKind) -> String {
@@ -2007,6 +2411,7 @@ private struct ClipboardSearchInputField: NSViewRepresentable {
 struct TerminalTabView: View {
     @ObservedObject var terminalService: TerminalSessionService
     var isDemoMode: Bool = false
+    var onPopOut: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 6) {
@@ -2049,6 +2454,11 @@ struct TerminalTabView: View {
                     }
                     TerminalQuickChip("New") {
                         terminalService.startSession()
+                    }
+                    if let onPopOut {
+                        TerminalQuickChip("Pop Out", tint: TnotchPalette.ice) {
+                            onPopOut()
+                        }
                     }
                 }
             }

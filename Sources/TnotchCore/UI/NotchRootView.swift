@@ -215,6 +215,7 @@ struct CollapsedNotchContent: View {
     @ObservedObject private var utilities: UtilitiesManager
     @ObservedObject private var weatherService: WeatherService
     @ObservedObject private var calendarService: CalendarService
+    @ObservedObject private var privacyMonitor: PrivacyMonitorService
 
     init(coordinator: NotchCoordinator) {
         self.coordinator = coordinator
@@ -227,6 +228,7 @@ struct CollapsedNotchContent: View {
         self.utilities = coordinator.utilities
         self.weatherService = coordinator.weatherService
         self.calendarService = coordinator.calendarService
+        self.privacyMonitor = coordinator.privacyMonitor
     }
 
     var body: some View {
@@ -239,8 +241,11 @@ struct CollapsedNotchContent: View {
             Color.clear
                 .frame(width: m.cameraCoreWidth, height: m.collapsedHeight)
 
-            rightWing
-                .frame(width: m.rightWingWidth, height: m.collapsedHeight, alignment: .trailing)
+            HStack(spacing: 5) {
+                privacyBadge
+                rightWing
+            }
+            .frame(width: m.rightWingWidth, height: m.collapsedHeight, alignment: .trailing)
         }
         .frame(height: m.collapsedHeight)
     }
@@ -412,8 +417,30 @@ struct CollapsedNotchContent: View {
         if settings.enableSystemHUDs, let hud = hudService.activeHUD {
             HStack(spacing: 6) {
                 if let progress = hud.progressValue {
-                    CapsuleProgressBar(value: progress, tint: hudAccentColor(hud), height: 4)
-                        .frame(width: 58)
+                    switch settings.osdStyle {
+                    case .notchWings:
+                        CapsuleProgressBar(value: progress, tint: hudAccentColor(hud), height: 4)
+                            .frame(width: 58)
+                    case .circular:
+                        ZStack {
+                            Circle()
+                                .stroke(Color.white.opacity(0.14), lineWidth: 2.2)
+                            Circle()
+                                .trim(from: 0, to: CGFloat(progress))
+                                .stroke(hudAccentColor(hud), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        }
+                        .frame(width: 15, height: 15)
+                    case .vertical:
+                        HStack(spacing: 2) {
+                            ForEach(0..<6, id: \.self) { step in
+                                let lit = Double(step + 1) / 6.0 <= progress + 0.05
+                                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                                    .fill(lit ? hudAccentColor(hud) : Color.white.opacity(0.16))
+                                    .frame(width: 2.5, height: CGFloat(6 + step * 2))
+                            }
+                        }
+                    }
                 }
                 if let badge = hud.trailingBadgeText {
                     Text(badge)
@@ -421,6 +448,11 @@ struct CollapsedNotchContent: View {
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.88))
                         .lineLimit(1)
+                }
+                if case .brightness = hud.kind, hudService.isBetterDisplayRunning {
+                    Text("BD")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
                 }
             }
             .padding(.trailing, 4)
@@ -636,6 +668,26 @@ struct CollapsedNotchContent: View {
         }
     }
 
+    @ViewBuilder
+    private var privacyBadge: some View {
+        if settings.enablePrivacyIndicators && privacyMonitor.snapshot.isAnyActive {
+            HStack(spacing: 3) {
+                if privacyMonitor.snapshot.isCameraActive {
+                    Circle()
+                        .fill(Color(red: 0.34, green: 0.82, blue: 0.48))
+                        .frame(width: 5.5, height: 5.5)
+                        .help(privacyMonitor.snapshot.activeCameraNames.joined(separator: ", "))
+                }
+                if privacyMonitor.snapshot.isMicrophoneActive {
+                    Circle()
+                        .fill(Color(red: 0.92, green: 0.62, blue: 0.24))
+                        .frame(width: 5.5, height: 5.5)
+                        .help(privacyMonitor.snapshot.activeMicrophoneNames.joined(separator: ", "))
+                }
+            }
+        }
+    }
+
     private func hudAccentColor(_ hud: NotchHUDItem) -> Color {
         switch hud.kind {
         case .volume: return .white.opacity(0.88)
@@ -644,6 +696,8 @@ struct CollapsedNotchContent: View {
             return connected ? Color(red: 0.56, green: 0.74, blue: 0.86) : Color(red: 0.82, green: 0.46, blue: 0.46)
         case .charging: return Color(red: 0.52, green: 0.78, blue: 0.68)
         case .bluetooth: return Color(red: 0.56, green: 0.74, blue: 0.86)
+        case .capsLock(let isOn): return isOn ? Color(red: 0.56, green: 0.74, blue: 0.86) : .white.opacity(0.6)
+        case .focusMode(let on, _): return on ? Color(red: 0.66, green: 0.64, blue: 0.84) : .white.opacity(0.6)
         case .custom: return Color(red: 0.66, green: 0.64, blue: 0.84)
         }
     }

@@ -33,6 +33,8 @@ public struct ShelfFileItem: Identifiable, Codable, Equatable, Sendable {
 @MainActor
 public final class FileShelfStore: ObservableObject {
     @Published public private(set) var items: [ShelfFileItem] = []
+    @Published public var selectedIDs: Set<UUID> = []
+    @Published public private(set) var conversionNote: String?
 
     private let storageURL: URL?
 
@@ -95,12 +97,63 @@ public final class FileShelfStore: ObservableObject {
 
     public func remove(_ item: ShelfFileItem) {
         items.removeAll { $0.id == item.id }
+        selectedIDs.remove(item.id)
+        save()
+    }
+
+    public func removeSelected() {
+        guard !selectedIDs.isEmpty else { return }
+        items.removeAll { selectedIDs.contains($0.id) }
+        selectedIDs.removeAll()
         save()
     }
 
     public func clear() {
         items.removeAll()
+        selectedIDs.removeAll()
         save()
+    }
+
+    public func toggleSelection(_ item: ShelfFileItem, additive: Bool) {
+        if additive {
+            if selectedIDs.contains(item.id) {
+                selectedIDs.remove(item.id)
+            } else {
+                selectedIDs.insert(item.id)
+            }
+        } else {
+            selectedIDs = [item.id]
+        }
+    }
+
+    public func setSelection(_ ids: Set<UUID>, additive: Bool) {
+        if additive {
+            selectedIDs.formUnion(ids)
+        } else {
+            selectedIDs = ids
+        }
+    }
+
+    public func clearSelection() {
+        selectedIDs.removeAll()
+    }
+
+    public func convert(_ item: ShelfFileItem, to target: FileConversionTarget) {
+        conversionNote = "Converting \(item.name) to \(target.rawValue)…"
+        let source = item.url
+        Task {
+            do {
+                let converted = try await FileConverterService.convert(sourceURL: source, to: target)
+                await MainActor.run {
+                    self.addFiles([converted])
+                    self.conversionNote = "Created \(converted.lastPathComponent)"
+                }
+            } catch {
+                await MainActor.run {
+                    self.conversionNote = error.localizedDescription
+                }
+            }
+        }
     }
 
     public func revealInFinder(_ item: ShelfFileItem) {

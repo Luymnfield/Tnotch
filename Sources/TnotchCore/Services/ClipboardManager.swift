@@ -43,6 +43,15 @@ public final class ClipboardManager: ObservableObject {
     @Published public private(set) var items: [ClipboardEntry] = []
     @Published public var searchQuery = ""
     @Published public var selectedIndex = 0
+    @Published public var persistHistoryAcrossRestarts: Bool = true {
+        didSet {
+            if !persistHistoryAcrossRestarts, let storageURL {
+                try? FileManager.default.removeItem(at: storageURL)
+            } else if persistHistoryAcrossRestarts {
+                save()
+            }
+        }
+    }
 
     private var lastChangeCount: Int
     private var pollTimer: Timer?
@@ -204,6 +213,28 @@ public final class ClipboardManager: ObservableObject {
         }
     }
 
+    public func itemProvider(for entry: ClipboardEntry) -> NSItemProvider {
+        switch entry.kind {
+        case .filePath:
+            return NSItemProvider(object: URL(fileURLWithPath: entry.text) as NSURL)
+        case .image:
+            if let data = entry.imageData, let img = NSImage(data: data) {
+                return NSItemProvider(object: img)
+            }
+            return NSItemProvider(object: entry.text as NSString)
+        case .text, .link:
+            return NSItemProvider(object: entry.text as NSString)
+        }
+    }
+
+    public func openMaccyIfInstalled() -> Bool {
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.p0deje.Maccy") {
+            NSWorkspace.shared.open(appURL)
+            return true
+        }
+        return false
+    }
+
     private func load() {
         guard let storageURL,
               FileManager.default.fileExists(atPath: storageURL.path),
@@ -215,7 +246,7 @@ public final class ClipboardManager: ObservableObject {
     }
 
     private func save() {
-        guard let storageURL else { return }
+        guard persistHistoryAcrossRestarts, let storageURL else { return }
         let dir = storageURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // Persist lightweight entries (omit large raw image blobs from JSON if > 200KB)

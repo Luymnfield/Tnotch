@@ -21,6 +21,19 @@ public final class NotchCoordinator: ObservableObject {
     public let lockScreenManager: LockScreenManager
     public let rpcServer: TnotchRPCServer
     public let updateService: UpdateService
+    public let privacyMonitor: PrivacyMonitorService
+    public let downloadMonitor: DownloadMonitorService
+    public let fullscreenMonitor: FullscreenMonitorService
+    public let cloudAIQuota: CloudAIQuotaService
+    public let colorPicker: ColorPickerService
+    public let webcamMirror: WebcamMirrorService
+    public let screenAssistant: ScreenAssistantService
+    public let localSend: LocalSendService
+    public let extensionHost: ExtensionHostService
+    public let terminalPopOut: TerminalPopOutController
+    public let floatingMedia: FloatingMediaWindowController
+    public let fullScreenArtwork: FullScreenArtworkController
+    public let hotkeyManager: GlobalHotkeyManager
 
     @Published public var isExpanded = false
     @Published public var isPinned = false
@@ -33,6 +46,7 @@ public final class NotchCoordinator: ObservableObject {
             }
             if activeTab == .media && !isDemoMode {
                 audioMixer.refreshActiveAudioApps()
+                mediaController.refreshAirPlayRoutes()
             }
         }
     }
@@ -40,7 +54,16 @@ public final class NotchCoordinator: ObservableObject {
     @Published public private(set) var metrics: NotchMetrics
 
     public var allowsKeyboardFocus: Bool {
-        isExpanded && (activeTab == .terminal || activeTab == .clipboard)
+        isExpanded && (activeTab == .terminal || activeTab == .clipboard || activeTab == .tools)
+    }
+
+    public var shouldHideForFullscreen: Bool {
+        guard !isExpanded else { return false }
+        switch settings.fullscreenHidePolicy {
+        case .never: return false
+        case .alwaysInFullscreen: return fullscreenMonitor.isFullscreenAppActive
+        case .fullscreenMediaOnly: return fullscreenMonitor.isFullscreenAppActive && mediaController.state.isPlaying
+        }
     }
 
     private var hoverOpenWorkItem: DispatchWorkItem?
@@ -66,6 +89,15 @@ public final class NotchCoordinator: ObservableObject {
         hudService: SystemHUDService? = nil,
         audioMixer: AudioMixerService? = nil,
         weatherService: WeatherService? = nil,
+        privacyMonitor: PrivacyMonitorService? = nil,
+        downloadMonitor: DownloadMonitorService? = nil,
+        fullscreenMonitor: FullscreenMonitorService? = nil,
+        cloudAIQuota: CloudAIQuotaService? = nil,
+        colorPicker: ColorPickerService? = nil,
+        webcamMirror: WebcamMirrorService? = nil,
+        screenAssistant: ScreenAssistantService? = nil,
+        localSend: LocalSendService? = nil,
+        extensionHost: ExtensionHostService? = nil,
         displayInput: DisplayGeometryInput? = nil
     ) {
         self.lockDisplayToInjected = (displayInput != nil)
@@ -88,6 +120,19 @@ public final class NotchCoordinator: ObservableObject {
         self.lockScreenManager = LockScreenManager()
         self.rpcServer = TnotchRPCServer()
         self.updateService = UpdateService()
+        self.privacyMonitor = privacyMonitor ?? PrivacyMonitorService()
+        self.downloadMonitor = downloadMonitor ?? DownloadMonitorService()
+        self.fullscreenMonitor = fullscreenMonitor ?? FullscreenMonitorService()
+        self.cloudAIQuota = cloudAIQuota ?? CloudAIQuotaService()
+        self.colorPicker = colorPicker ?? ColorPickerService()
+        self.webcamMirror = webcamMirror ?? WebcamMirrorService()
+        self.screenAssistant = screenAssistant ?? ScreenAssistantService()
+        self.localSend = localSend ?? LocalSendService()
+        self.extensionHost = extensionHost ?? ExtensionHostService()
+        self.terminalPopOut = TerminalPopOutController()
+        self.floatingMedia = FloatingMediaWindowController()
+        self.fullScreenArtwork = FullScreenArtworkController()
+        self.hotkeyManager = GlobalHotkeyManager()
 
         let resolvedDisplay = displayInput
             ?? NotchGeometryCalculator.preferredScreen(selectedDisplayID: resolvedSettings.selectedDisplayID).map(DisplayGeometryInput.init(screen:))
@@ -161,16 +206,29 @@ public final class NotchCoordinator: ObservableObject {
             hudService: .demo(hud: hudKind),
             audioMixer: .demo(),
             weatherService: .demo(),
+            privacyMonitor: .demo(),
+            downloadMonitor: .demo(),
+            fullscreenMonitor: FullscreenMonitorService(isDemo: true),
+            cloudAIQuota: .demo(),
+            colorPicker: .demo(),
+            webcamMirror: .demo(),
+            screenAssistant: .demo(),
+            localSend: .demo(),
+            extensionHost: .demo(),
             displayInput: display
         )
         coordinator.isDemoMode = true
         coordinator.isExpanded = isExpanded
         coordinator.activeTab = tab
+        coordinator.mediaController.refreshAirPlayRoutes()
         coordinator.recomputeGeometry()
         return coordinator
     }
 
     public func startServices() {
+        SoundFeedbackService.shared.isEnabled = settings.enableSoundFeedback
+        clipboardManager.persistHistoryAcrossRestarts = settings.saveClipboardAcrossRestarts
+
         systemMonitor.start(interval: 2.0)
         aiMonitor.start(interval: 30.0, fiveHourBudget: settings.aiFiveHourTokenBudget)
         mediaController.start(interval: 1.5)
@@ -178,15 +236,27 @@ public final class NotchCoordinator: ObservableObject {
         clipboardManager.start(interval: 0.65)
         utilities.startClockMirroring()
         weatherService.start(city: settings.weatherCity)
+        localSend.startDiscovery()
         if settings.enableSystemHUDs {
             hudService.start()
         }
         if settings.enableBluetoothHUD {
             bluetoothMonitor.start()
         }
+        if settings.enablePrivacyIndicators {
+            privacyMonitor.start()
+        }
+        if settings.enableDownloadActivity {
+            downloadMonitor.start()
+        }
+        if settings.fullscreenHidePolicy != .never {
+            fullscreenMonitor.start()
+        }
         if settings.enableLocalRPC {
             rpcServer.start()
         }
+        refreshCloudAIQuotas()
+        registerGlobalHotkeys()
     }
 
     public func stopServices() {
@@ -199,9 +269,56 @@ public final class NotchCoordinator: ObservableObject {
         weatherService.stop()
         hudService.stop()
         bluetoothMonitor.stop()
+        privacyMonitor.stop()
+        downloadMonitor.stop()
+        fullscreenMonitor.stop()
+        localSend.stopDiscovery()
         rpcServer.stop()
         terminalService.stopSession()
+        webcamMirror.stopPreview()
+        hotkeyManager.unregisterAll()
+        floatingMedia.hide()
+        terminalPopOut.dockBack()
+        fullScreenArtwork.close()
         lockScreenManager.stopObserving()
+    }
+
+    public func refreshCloudAIQuotas() {
+        cloudAIQuota.refresh(
+            enableCopilot: settings.enableCopilotQuota,
+            copilotHost: settings.copilotEnterpriseHost,
+            enableOpenRouter: settings.enableOpenRouterQuota,
+            enableDeepSeek: settings.enableDeepSeekQuota,
+            newAPIAccounts: settings.newAPIAccounts
+        )
+    }
+
+    public func registerGlobalHotkeys() {
+        guard !isDemoMode else { return }
+        hotkeyManager.register(bindings: settings.hotkeyBindings) { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .toggleNotch:
+                self.toggleExpanded()
+            case .clipboardAtPointer:
+                if self.settings.useMaccyClipboard && self.clipboardManager.openMaccyIfInstalled() {
+                    return
+                }
+                self.onOpenClipboardAtPointer?()
+            case .colorPicker:
+                self.colorPicker.sampleFromScreen { [weak self] in
+                    self?.expand(tab: .tools)
+                }
+            case .screenAssistant:
+                self.screenAssistant.captureInteractiveRegion()
+                self.expand(tab: .tools)
+            case .terminalPopOut:
+                self.terminalService.startIfNeeded()
+                self.terminalPopOut.togglePopOut(coordinator: self)
+            case .cleanScreen:
+                self.utilities.activateCleanScreen()
+            }
+        }
     }
 
     public func recomputeGeometry(using screen: NSScreen? = nil) {
@@ -378,6 +495,8 @@ public final class NotchCoordinator: ObservableObject {
             .sink { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
+                    SoundFeedbackService.shared.isEnabled = self.settings.enableSoundFeedback
+                    self.clipboardManager.persistHistoryAcrossRestarts = self.settings.saveClipboardAcrossRestarts
                     self.aiMonitor.updateBudget(self.settings.aiFiveHourTokenBudget)
                     self.syncMediaAndServicePreferences()
                     self.weatherService.updateCity(self.settings.weatherCity)
@@ -392,6 +511,22 @@ public final class NotchCoordinator: ObservableObject {
                         } else {
                             self.bluetoothMonitor.stop()
                         }
+                        if self.settings.enablePrivacyIndicators {
+                            self.privacyMonitor.start()
+                        } else {
+                            self.privacyMonitor.stop()
+                        }
+                        if self.settings.enableDownloadActivity {
+                            self.downloadMonitor.start()
+                        } else {
+                            self.downloadMonitor.stop()
+                        }
+                        if self.settings.fullscreenHidePolicy != .never {
+                            self.fullscreenMonitor.start()
+                        } else {
+                            self.fullscreenMonitor.stop()
+                        }
+                        self.registerGlobalHotkeys()
                     }
                     if !self.settings.isTabEnabled(self.activeTab),
                        let first = self.settings.enabledTabs.first {
@@ -404,15 +539,57 @@ public final class NotchCoordinator: ObservableObject {
 
         mediaController.$state
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.recomputeGeometry()
+            .sink { [weak self] state in
+                guard let self else { return }
+                self.recomputeGeometry()
+                if !self.isDemoMode {
+                    self.floatingMedia.syncVisibility(
+                        shouldShow: self.settings.enableFloatingMediaControls && !self.isExpanded && state.hasTrack,
+                        coordinator: self
+                    )
+                }
+            }
+            .store(in: &cancellables)
+
+        downloadMonitor.$activeDownloads
+            .receive(on: RunLoop.main)
+            .sink { [weak self] items in
+                guard let self, !self.isDemoMode, self.settings.enableDownloadActivity else { return }
+                if let top = items.first {
+                    let speed = TelemetryFormatter.formatCompactSpeed(self.downloadMonitor.totalBytesPerSecond)
+                    self.hudService.setLiveActivity(
+                        CustomLiveActivity(
+                            id: "downloads",
+                            title: top.fileName,
+                            subtitle: "↓\(speed)/s · \(top.browserLabel)",
+                            symbolName: "arrow.down.circle.fill",
+                            progress: nil
+                        )
+                    )
+                } else if self.hudService.customLiveActivity?.id == "downloads" {
+                    self.hudService.setLiveActivity(nil)
+                }
+            }
+            .store(in: &cancellables)
+
+        terminalService.$isRunning
+            .receive(on: RunLoop.main)
+            .sink { [weak self] running in
+                guard let self, running, !self.isDemoMode, self.settings.terminalAutoFocusOnRun else { return }
+                if !self.terminalPopOut.isPoppedOut {
+                    self.expand(tab: .terminal)
+                }
             }
             .store(in: &cancellables)
 
         utilities.$isTimerActive
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.recomputeGeometry()
+            .sink { [weak self] active in
+                guard let self else { return }
+                self.recomputeGeometry()
+                if !active && self.utilities.timerRemainingSeconds == 0 && !self.isDemoMode {
+                    SoundFeedbackService.shared.play(.timerComplete)
+                }
             }
             .store(in: &cancellables)
 

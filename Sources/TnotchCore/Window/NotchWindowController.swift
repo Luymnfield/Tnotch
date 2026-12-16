@@ -61,6 +61,14 @@ public final class NotchWindowController: NSWindowController {
             .sink { [weak self] _ in
                 self?.updateMousePassThrough()
                 self?.updateKeyboardFocusPolicy()
+                self?.updateFullscreenVisibility()
+            }
+            .store(in: &cancellables)
+
+        coordinator.fullscreenMonitor.$isFullscreenAppActive
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateFullscreenVisibility()
             }
             .store(in: &cancellables)
 
@@ -70,6 +78,16 @@ public final class NotchWindowController: NSWindowController {
                 self?.updateKeyboardFocusPolicy()
             }
             .store(in: &cancellables)
+    }
+
+    private func updateFullscreenVisibility() {
+        let targetAlpha: CGFloat = coordinator.shouldHideForFullscreen ? 0.0 : 1.0
+        if panel.alphaValue != targetAlpha {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                panel.animator().alphaValue = targetAlpha
+            }
+        }
     }
 
     private func observeScreenChanges() {

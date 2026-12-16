@@ -64,6 +64,7 @@ public final class LockScreenManager: ObservableObject {
     }
 
     public func showPreviewOverlay() {
+        SoundFeedbackService.shared.play(.lock)
         showOverlay()
     }
 
@@ -78,11 +79,13 @@ public final class LockScreenManager: ObservableObject {
     private func handleScreenLocked() {
         isScreenLocked = true
         guard let coord = coordinator, coord.settings.enableLockScreenPlayer else { return }
+        SoundFeedbackService.shared.play(.lock)
         showOverlay()
     }
 
     private func handleScreenUnlocked() {
         isScreenLocked = false
+        SoundFeedbackService.shared.play(.unlock)
         hideOverlay()
     }
 
@@ -136,6 +139,8 @@ public struct LockScreenOverlayView: View {
     @ObservedObject private var lyricsService: LyricsService
     @ObservedObject private var weatherService: WeatherService
     @ObservedObject private var hudService: SystemHUDService
+    @ObservedObject private var utilities: UtilitiesManager
+    @ObservedObject private var calendarService: CalendarService
     public var onDismiss: () -> Void
 
     public init(coordinator: NotchCoordinator, onDismiss: @escaping () -> Void) {
@@ -146,14 +151,21 @@ public struct LockScreenOverlayView: View {
         self.lyricsService = coordinator.mediaController.lyricsService
         self.weatherService = coordinator.weatherService
         self.hudService = coordinator.hudService
+        self.utilities = coordinator.utilities
+        self.calendarService = coordinator.calendarService
         self.onDismiss = onDismiss
     }
 
     public var body: some View {
+        let dark = settings.lockScreenDarkAppearance
+        let colored = settings.lockScreenColoredGauges
+        let fg: Color = dark ? .white : .black
+        let pillBg: Color = dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
+
         ZStack {
             Rectangle()
                 .fill(.ultraThinMaterial)
-                .overlay(Color.black.opacity(0.62))
+                .overlay(dark ? Color.black.opacity(0.62) : Color.white.opacity(0.55))
                 .ignoresSafeArea()
                 .onTapGesture {
                     onDismiss()
@@ -162,76 +174,112 @@ public struct LockScreenOverlayView: View {
             VStack(spacing: 28) {
                 // Top lock badge + Clock + Inline widgets
                 VStack(spacing: 10) {
-                    Image(systemName: settings.lockScreenStyle == .fingerprint ? "touchid" : "lock.fill")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.82))
+                    HStack(spacing: 10) {
+                        if settings.lockScreenStyle == .lock || settings.lockScreenStyle == .both {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 20, weight: .medium))
+                        }
+                        if settings.lockScreenStyle == .fingerprint || settings.lockScreenStyle == .both {
+                            Image(systemName: "touchid")
+                                .font(.system(size: 22, weight: .medium))
+                                .foregroundStyle(colored ? Color(red: 0.52, green: 0.78, blue: 0.68) : fg.opacity(0.82))
+                        }
+                    }
+                    .foregroundStyle(fg.opacity(0.82))
 
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         VStack(spacing: 4) {
                             Text(dateString(context.date))
                                 .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.76))
+                                .foregroundStyle(fg.opacity(0.76))
                             Text(timeString(context.date))
                                 .font(.system(size: 68, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
-                                .foregroundStyle(.white)
+                                .foregroundStyle(fg)
                         }
                     }
 
-                    // Inline Widgets (Weather Range + Battery + AI)
-                    HStack(spacing: 14) {
+                    // Inline Widgets (Weather Range + Battery + Timer + Reminders)
+                    HStack(spacing: 12) {
                         if let wx = weatherService.snapshot {
                             HStack(spacing: 8) {
                                 Image(systemName: wx.symbolName)
-                                    .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
+                                    .foregroundStyle(colored ? Color(red: 0.56, green: 0.74, blue: 0.86) : fg.opacity(0.85))
                                 Text("\(wx.cityName) \(wx.formattedTemp(wx.currentTempC, useFahrenheit: settings.useFahrenheit))")
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .monospacedDigit()
-                                // Temperature day-range gauge
                                 ZStack(alignment: .leading) {
                                     Capsule()
                                         .fill(
                                             LinearGradient(
-                                                colors: [Color(red: 0.48, green: 0.68, blue: 0.88), Color(red: 0.84, green: 0.68, blue: 0.44)],
+                                                colors: colored
+                                                    ? [Color(red: 0.48, green: 0.68, blue: 0.88), Color(red: 0.84, green: 0.68, blue: 0.44)]
+                                                    : [fg.opacity(0.35), fg.opacity(0.7)],
                                                 startPoint: .leading,
                                                 endPoint: .trailing
                                             )
                                         )
                                         .frame(width: 46, height: 4)
                                     Circle()
-                                        .fill(.white)
+                                        .fill(fg)
                                         .frame(width: 7, height: 7)
                                         .offset(x: CGFloat(wx.rangeProgress) * 39)
                                 }
                                 Text("\(wx.formattedTemp(wx.minTempC, useFahrenheit: settings.useFahrenheit))/\(wx.formattedTemp(wx.maxTempC, useFahrenheit: settings.useFahrenheit))")
                                     .font(.system(size: 11))
                                     .monospacedDigit()
-                                    .foregroundStyle(.white.opacity(0.60))
+                                    .foregroundStyle(fg.opacity(0.60))
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .background(pillBg, in: Capsule())
                         }
 
                         if let bat = systemMonitor.snapshot.batteryPercent {
                             HStack(spacing: 6) {
                                 Image(systemName: systemMonitor.snapshot.isCharging ? "bolt.fill" : "battery.100")
-                                    .foregroundStyle(systemMonitor.snapshot.isCharging ? Color(red: 0.52, green: 0.78, blue: 0.68) : .white.opacity(0.8))
+                                    .foregroundStyle(colored && systemMonitor.snapshot.isCharging ? Color(red: 0.52, green: 0.78, blue: 0.68) : fg.opacity(0.8))
                                 Text("\(bat)%")
                                     .monospacedDigit()
                                 if let w = systemMonitor.snapshot.systemPowerWatts {
                                     Text("· \(TelemetryFormatter.formatWatts(w))")
                                         .monospacedDigit()
-                                        .foregroundStyle(.white.opacity(0.6))
+                                        .foregroundStyle(fg.opacity(0.6))
                                 }
                             }
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .background(pillBg, in: Capsule())
+                        }
+
+                        if let countdown = utilities.activeWingCountdown {
+                            HStack(spacing: 5) {
+                                Image(systemName: "timer")
+                                    .foregroundStyle(colored ? Color(red: 0.84, green: 0.68, blue: 0.44) : fg)
+                                Text(TelemetryFormatter.formatCountdown(countdown.seconds))
+                                    .monospacedDigit()
+                            }
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(pillBg, in: Capsule())
+                        }
+
+                        if let nextRem = calendarService.reminders.first(where: { !$0.isCompleted }) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "checklist")
+                                    .foregroundStyle(colored ? Color(red: 0.66, green: 0.64, blue: 0.84) : fg)
+                                Text(nextRem.title)
+                                    .lineLimit(1)
+                            }
+                            .font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(pillBg, in: Capsule())
                         }
                     }
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(fg.opacity(0.92))
                 }
 
                 // Music Player + Optional Lyrics Column

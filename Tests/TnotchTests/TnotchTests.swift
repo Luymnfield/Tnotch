@@ -496,3 +496,123 @@ final class ExtendedFeaturesTests: XCTestCase {
         XCTAssertFalse(UpdateService.compareVersions("1.0.0", isGreaterThan: "1.0.0"))
     }
 }
+
+final class AtollParityFeaturesTests: XCTestCase {
+    func testColorSwatchFormatting() {
+        let swatch = PickedColorSwatch(red: 1.0, green: 0.5, blue: 0.0)
+        XCTAssertEqual(swatch.hexString, "#FF8000")
+        XCTAssertEqual(swatch.rgbString, "rgb(255, 128, 0)")
+        XCTAssertTrue(swatch.hslString.contains("hsl(30"))
+        XCTAssertTrue(swatch.swiftColorString.contains("Color(red: 1.000"))
+    }
+
+    func testDownloadMonitorScanDetectsBrowserArtifactsAndSpeed() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tnotch-dl-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let chromeFile = dir.appendingPathComponent("Xcode.xip.crdownload")
+        try Data(repeating: 0xAA, count: 1024).write(to: chromeFile)
+
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var prev: [String: (bytes: UInt64, date: Date)] = [:]
+        let first = DownloadMonitorService.scanDirectory(dir, previousSizes: &prev, now: t0)
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(first[0].fileName, "Xcode.xip")
+        XCTAssertEqual(first[0].browserLabel, "Chrome")
+        XCTAssertEqual(first[0].bytesPerSecond, 0)
+
+        try Data(repeating: 0xBB, count: 5120).write(to: chromeFile)
+        let second = DownloadMonitorService.scanDirectory(dir, previousSizes: &prev, now: t0.addingTimeInterval(2.0))
+        XCTAssertEqual(second.count, 1)
+        XCTAssertEqual(second[0].bytesDownloaded, 5120)
+        XCTAssertEqual(second[0].bytesPerSecond, 2048, accuracy: 1.0)
+    }
+
+    func testFileConverterAvailableTargetsAndTextConversion() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tnotch-conv-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let txt = dir.appendingPathComponent("notes.txt")
+        try "Hello Tnotch".write(to: txt, atomically: true, encoding: .utf8)
+
+        let targets = FileConverterService.availableTargets(for: txt)
+        XCTAssertTrue(targets.contains(.rtf))
+        XCTAssertTrue(targets.contains(.html))
+
+        let out = try await FileConverterService.convert(sourceURL: txt, to: .html)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.path))
+        let html = try String(contentsOf: out, encoding: .utf8)
+        XCTAssertTrue(html.contains("Hello Tnotch"))
+    }
+
+    func testLocalSendAnnouncementParsing() throws {
+        let payload: [String: Any] = [
+            "alias": "Mac Studio",
+            "fingerprint": "fp-123",
+            "deviceModel": "Mac14,13",
+            "deviceType": "desktop",
+            "port": 53317,
+            "protocol": "https"
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let peer = LocalSendService.parseAnnouncement(data: data, senderIP: "192.168.1.50")
+        XCTAssertEqual(peer?.alias, "Mac Studio")
+        XCTAssertEqual(peer?.id, "fp-123")
+        XCTAssertEqual(peer?.useHTTPS, true)
+    }
+
+    func testCalendarPeriodDaysForThreeDayAndWeekModes() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let wed = cal.date(from: DateComponents(year: 2026, month: 12, day: 16))!
+        XCTAssertEqual(CalendarService.periodDays(for: .threeDays, referenceDate: wed, calendar: cal).count, 3)
+        XCTAssertEqual(CalendarService.periodDays(for: .week, referenceDate: wed, calendar: cal).count, 7)
+    }
+
+    @MainActor
+    func testSettingsPorterRoundTripOmitsSecretsAndRestoresPreferences() throws {
+        let suiteA = "com.toolula.tnotch.porterA.\(UUID().uuidString)"
+        let suiteB = "com.toolula.tnotch.porterB.\(UUID().uuidString)"
+        let defA = UserDefaults(suiteName: suiteA)!
+        let defB = UserDefaults(suiteName: suiteB)!
+        defer {
+            defA.removePersistentDomain(forName: suiteA)
+            defB.removePersistentDomain(forName: suiteB)
+        }
+
+        let s1 = TnotchSettings(defaults: defA)
+        s1.ciderAPIToken = "secret-cider-token"
+        s1.weatherCity = "Zurich"
+        s1.appLanguage = .chineseSimplified
+        s1.osdStyle = .circular
+        s1.calendarViewMode = .threeDays
+        s1.shelfMoveOnDragOut = true
+
+        let exported = try SettingsPorter.exportData(from: s1)
+        let rawString = String(data: exported, encoding: .utf8) ?? ""
+        XCTAssertFalse(rawString.contains("secret-cider-token"))
+
+        let s2 = TnotchSettings(defaults: defB)
+        try SettingsPorter.importData(exported, into: s2)
+        XCTAssertEqual(s2.weatherCity, "Zurich")
+        XCTAssertEqual(s2.appLanguage, .chineseSimplified)
+        XCTAssertEqual(s2.osdStyle, .circular)
+        XCTAssertEqual(s2.calendarViewMode, .threeDays)
+        XCTAssertTrue(s2.shelfMoveOnDragOut)
+        XCTAssertEqual(L10n.string("tab.tools", language: s2.appLanguage), "工具")
+    }
+
+    @MainActor
+    func testExtensionRegistrationAndCloudCostEstimation() throws {
+        let coord = NotchCoordinator.demo()
+        let rpc = TnotchRPCServer(coordinator: coord)
+        let req = Data("{\"jsonrpc\":\"2.0\",\"method\":\"tnotch.registerExtension\",\"params\":{\"id\":\"ext-1\",\"title\":\"Deploy\",\"lines\":[\"OK\"]},\"id\":9}".utf8)
+        _ = rpc.handleRPCData(req)
+        XCTAssertTrue(coord.extensionHost.extensions.contains(where: { $0.id == "ext-1" && $0.title == "Deploy" }))
+
+        let cost = AIUsageCostEstimator.estimateUSD(inputTokens: 1_000_000, outputTokens: 100_000, cachedTokens: 1_000_000, model: "claude-sonnet")
+        XCTAssertGreaterThan(cost, 4.0)
+    }
+}

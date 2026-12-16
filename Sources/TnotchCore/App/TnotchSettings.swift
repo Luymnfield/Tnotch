@@ -11,6 +11,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
     case clipboard
     case terminal
     case timer
+    case tools
 
     public var id: String { rawValue }
 
@@ -25,20 +26,26 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .clipboard: return "Clipboard"
         case .terminal: return "Terminal"
         case .timer: return "Timer"
+        case .tools: return "Tools"
         }
+    }
+
+    public var localizationKey: String {
+        "tab.\(rawValue)"
     }
 
     public var summaryDescription: String {
         switch self {
         case .overview: return "Unified bento dashboard of key cards"
-        case .system: return "CPU, memory, network, disk, and power"
-        case .aiUsage: return "Local Claude, Orca, Codex, and Gemini usage"
-        case .shelf: return "Drag-and-drop file shelf with AirDrop"
-        case .media: return "Multi-source music, synced lyrics, and audio mixer"
-        case .calendar: return "Month grid and upcoming macOS Calendar events"
-        case .clipboard: return "Searchable clipboard history with keyboard nav"
-        case .terminal: return "Embedded interactive zsh shell"
+        case .system: return "CPU per-core, thermal, memory, network, disk, and power"
+        case .aiUsage: return "Local logs & Cloud quotas (Copilot, OpenRouter, DeepSeek)"
+        case .shelf: return "Drag-and-drop shelf with LocalSend, AirDrop & Convert"
+        case .media: return "Multi-source music, AirPlay, synced lyrics & audio mixer"
+        case .calendar: return "3-Day / Week / Month views, Events, Reminders & Notes"
+        case .clipboard: return "Searchable clipboard with drag-out & Maccy handoff"
+        case .terminal: return "Embedded interactive zsh shell with floating pop-out"
         case .timer: return "Focus timer, Clock sync, Keep Awake, Clean modes"
+        case .tools: return "Screen AI Assistant, Color Picker, Webcam Mirror & Extensions"
         }
     }
 
@@ -53,6 +60,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .clipboard: return "doc.on.clipboard"
         case .terminal: return "terminal.fill"
         case .timer: return "timer"
+        case .tools: return "square.grid.2x2.fill"
         }
     }
 }
@@ -125,6 +133,7 @@ public enum NotchInteractionMode: String, CaseIterable, Codable, Identifiable, S
 public enum LockScreenStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     case lock = "Lock Icon"
     case fingerprint = "Touch ID Pulse"
+    case both = "Lock + Touch ID"
 
     public var id: String { rawValue }
 }
@@ -229,6 +238,93 @@ public final class TnotchSettings: ObservableObject {
     @Published public var enableLocalRPC: Bool {
         didSet { defaults.set(enableLocalRPC, forKey: Keys.enableLocalRPC) }
     }
+    @Published public var osdStyle: NotchOSDStyle {
+        didSet { defaults.set(osdStyle.rawValue, forKey: Keys.osdStyle) }
+    }
+    @Published public var enableSoundFeedback: Bool {
+        didSet { defaults.set(enableSoundFeedback, forKey: Keys.enableSoundFeedback) }
+    }
+    @Published public var enablePrivacyIndicators: Bool {
+        didSet { defaults.set(enablePrivacyIndicators, forKey: Keys.enablePrivacyIndicators) }
+    }
+    @Published public var enableDownloadActivity: Bool {
+        didSet { defaults.set(enableDownloadActivity, forKey: Keys.enableDownloadActivity) }
+    }
+    @Published public var fullscreenHidePolicy: FullscreenHidePolicy {
+        didSet { defaults.set(fullscreenHidePolicy.rawValue, forKey: Keys.fullscreenHidePolicy) }
+    }
+    @Published public var enableFloatingMediaControls: Bool {
+        didSet { defaults.set(enableFloatingMediaControls, forKey: Keys.enableFloatingMediaControls) }
+    }
+    @Published public var calendarViewMode: CalendarViewMode {
+        didSet { defaults.set(calendarViewMode.rawValue, forKey: Keys.calendarViewMode) }
+    }
+    @Published public var showCalendarDatePicker: Bool {
+        didSet { defaults.set(showCalendarDatePicker, forKey: Keys.showCalendarDatePicker) }
+    }
+    @Published public var hideCalendarWhenMusicPlays: Bool {
+        didSet { defaults.set(hideCalendarWhenMusicPlays, forKey: Keys.hideCalendarWhenMusicPlays) }
+    }
+    @Published public var calendarExternalApp: CalendarExternalApp {
+        didSet { defaults.set(calendarExternalApp.rawValue, forKey: Keys.calendarExternalApp) }
+    }
+    @Published public var lockScreenDarkAppearance: Bool {
+        didSet { defaults.set(lockScreenDarkAppearance, forKey: Keys.lockScreenDarkAppearance) }
+    }
+    @Published public var lockScreenColoredGauges: Bool {
+        didSet { defaults.set(lockScreenColoredGauges, forKey: Keys.lockScreenColoredGauges) }
+    }
+    @Published public var appLanguage: TnotchLanguage {
+        didSet { defaults.set(appLanguage.rawValue, forKey: Keys.appLanguage) }
+    }
+    @Published public var aiShowRemainingQuota: Bool {
+        didSet { defaults.set(aiShowRemainingQuota, forKey: Keys.aiShowRemainingQuota) }
+    }
+    @Published public var enableCopilotQuota: Bool {
+        didSet { defaults.set(enableCopilotQuota, forKey: Keys.enableCopilotQuota) }
+    }
+    @Published public var copilotEnterpriseHost: String {
+        didSet { defaults.set(copilotEnterpriseHost, forKey: Keys.copilotEnterpriseHost) }
+    }
+    @Published public var enableOpenRouterQuota: Bool {
+        didSet { defaults.set(enableOpenRouterQuota, forKey: Keys.enableOpenRouterQuota) }
+    }
+    @Published public var enableDeepSeekQuota: Bool {
+        didSet { defaults.set(enableDeepSeekQuota, forKey: Keys.enableDeepSeekQuota) }
+    }
+    @Published public var newAPIAccounts: [NewAPIAccountConfig] {
+        didSet {
+            if let data = try? JSONEncoder().encode(newAPIAccounts) {
+                defaults.set(data, forKey: Keys.newAPIAccounts)
+            }
+        }
+    }
+    @Published public var screenAssistantBaseURL: String {
+        didSet { defaults.set(screenAssistantBaseURL, forKey: Keys.screenAssistantBaseURL) }
+    }
+    @Published public var screenAssistantModel: String {
+        didSet { defaults.set(screenAssistantModel, forKey: Keys.screenAssistantModel) }
+    }
+    @Published public var shelfMoveOnDragOut: Bool {
+        didSet { defaults.set(shelfMoveOnDragOut, forKey: Keys.shelfMoveOnDragOut) }
+    }
+    @Published public var saveClipboardAcrossRestarts: Bool {
+        didSet { defaults.set(saveClipboardAcrossRestarts, forKey: Keys.saveClipboardAcrossRestarts) }
+    }
+    @Published public var useMaccyClipboard: Bool {
+        didSet { defaults.set(useMaccyClipboard, forKey: Keys.useMaccyClipboard) }
+    }
+    @Published public var terminalAutoFocusOnRun: Bool {
+        didSet { defaults.set(terminalAutoFocusOnRun, forKey: Keys.terminalAutoFocusOnRun) }
+    }
+    @Published public var hotkeyBindings: [TnotchHotkeyAction: HotkeyBinding] {
+        didSet {
+            let encodable = Dictionary(uniqueKeysWithValues: hotkeyBindings.map { ($0.key.rawValue, $0.value) })
+            if let data = try? JSONEncoder().encode(encodable) {
+                defaults.set(data, forKey: Keys.hotkeyBindings)
+            }
+        }
+    }
 
     private enum Keys {
         static let interactionMode = "tnotch.interactionMode"
@@ -259,6 +355,33 @@ public final class TnotchSettings: ObservableObject {
         static let weatherCity = "tnotch.weatherCity"
         static let useFahrenheit = "tnotch.useFahrenheit"
         static let enableLocalRPC = "tnotch.enableLocalRPC"
+        static let osdStyle = "tnotch.osdStyle"
+        static let enableSoundFeedback = "tnotch.enableSoundFeedback"
+        static let enablePrivacyIndicators = "tnotch.enablePrivacyIndicators"
+        static let enableDownloadActivity = "tnotch.enableDownloadActivity"
+        static let fullscreenHidePolicy = "tnotch.fullscreenHidePolicy"
+        static let enableFloatingMediaControls = "tnotch.enableFloatingMediaControls"
+        static let calendarViewMode = "tnotch.calendarViewMode"
+        static let showCalendarDatePicker = "tnotch.showCalendarDatePicker"
+        static let hideCalendarWhenMusicPlays = "tnotch.hideCalendarWhenMusicPlays"
+        static let calendarExternalApp = "tnotch.calendarExternalApp"
+        static let lockScreenDarkAppearance = "tnotch.lockScreenDarkAppearance"
+        static let lockScreenColoredGauges = "tnotch.lockScreenColoredGauges"
+        static let appLanguage = "tnotch.appLanguage"
+        static let aiShowRemainingQuota = "tnotch.aiShowRemainingQuota"
+        static let enableCopilotQuota = "tnotch.enableCopilotQuota"
+        static let copilotEnterpriseHost = "tnotch.copilotEnterpriseHost"
+        static let enableOpenRouterQuota = "tnotch.enableOpenRouterQuota"
+        static let enableDeepSeekQuota = "tnotch.enableDeepSeekQuota"
+        static let newAPIAccounts = "tnotch.newAPIAccounts"
+        static let screenAssistantBaseURL = "tnotch.screenAssistantBaseURL"
+        static let screenAssistantModel = "tnotch.screenAssistantModel"
+        static let shelfMoveOnDragOut = "tnotch.shelfMoveOnDragOut"
+        static let saveClipboardAcrossRestarts = "tnotch.saveClipboardAcrossRestarts"
+        static let useMaccyClipboard = "tnotch.useMaccyClipboard"
+        static let terminalAutoFocusOnRun = "tnotch.terminalAutoFocusOnRun"
+        static let hotkeyBindings = "tnotch.hotkeyBindings"
+        static let migratedToolsTab = "tnotch.migratedToolsTab"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -300,9 +423,14 @@ public final class TnotchSettings: ObservableObject {
         self.aiFiveHourTokenBudget = max(100_000, budget)
 
         if let storedRaw = defaults.stringArray(forKey: Keys.enabledTabs) {
-            let parsed = storedRaw.compactMap(NotchTab.init(rawValue:))
+            var parsed = storedRaw.compactMap(NotchTab.init(rawValue:))
+            if !parsed.isEmpty && !defaults.bool(forKey: Keys.migratedToolsTab) {
+                if !parsed.contains(.tools) { parsed.append(.tools) }
+                defaults.set(true, forKey: Keys.migratedToolsTab)
+            }
             self.enabledTabs = parsed.isEmpty ? NotchTab.allCases : parsed
         } else {
+            defaults.set(true, forKey: Keys.migratedToolsTab)
             self.enabledTabs = NotchTab.allCases
         }
 
@@ -323,6 +451,54 @@ public final class TnotchSettings: ObservableObject {
         self.weatherCity = defaults.string(forKey: Keys.weatherCity) ?? "Cupertino"
         self.useFahrenheit = defaults.bool(forKey: Keys.useFahrenheit)
         self.enableLocalRPC = defaults.bool(forKey: Keys.enableLocalRPC)
+
+        self.osdStyle = defaults.string(forKey: Keys.osdStyle)
+            .flatMap(NotchOSDStyle.init(rawValue:)) ?? .notchWings
+        self.enableSoundFeedback = defaults.object(forKey: Keys.enableSoundFeedback) as? Bool ?? true
+        self.enablePrivacyIndicators = defaults.object(forKey: Keys.enablePrivacyIndicators) as? Bool ?? true
+        self.enableDownloadActivity = defaults.object(forKey: Keys.enableDownloadActivity) as? Bool ?? true
+        self.fullscreenHidePolicy = defaults.string(forKey: Keys.fullscreenHidePolicy)
+            .flatMap(FullscreenHidePolicy.init(rawValue:)) ?? .never
+        self.enableFloatingMediaControls = defaults.bool(forKey: Keys.enableFloatingMediaControls)
+        self.calendarViewMode = defaults.string(forKey: Keys.calendarViewMode)
+            .flatMap(CalendarViewMode.init(rawValue:)) ?? .month
+        self.showCalendarDatePicker = defaults.object(forKey: Keys.showCalendarDatePicker) as? Bool ?? true
+        self.hideCalendarWhenMusicPlays = defaults.bool(forKey: Keys.hideCalendarWhenMusicPlays)
+        self.calendarExternalApp = defaults.string(forKey: Keys.calendarExternalApp)
+            .flatMap(CalendarExternalApp.init(rawValue:)) ?? .appleCalendar
+        self.lockScreenDarkAppearance = defaults.object(forKey: Keys.lockScreenDarkAppearance) as? Bool ?? true
+        self.lockScreenColoredGauges = defaults.object(forKey: Keys.lockScreenColoredGauges) as? Bool ?? true
+        self.appLanguage = defaults.string(forKey: Keys.appLanguage)
+            .flatMap(TnotchLanguage.init(rawValue:)) ?? .system
+        self.aiShowRemainingQuota = defaults.bool(forKey: Keys.aiShowRemainingQuota)
+        self.enableCopilotQuota = defaults.bool(forKey: Keys.enableCopilotQuota)
+        self.copilotEnterpriseHost = defaults.string(forKey: Keys.copilotEnterpriseHost) ?? "github.com"
+        self.enableOpenRouterQuota = defaults.bool(forKey: Keys.enableOpenRouterQuota)
+        self.enableDeepSeekQuota = defaults.bool(forKey: Keys.enableDeepSeekQuota)
+        if let newApiData = defaults.data(forKey: Keys.newAPIAccounts),
+           let decoded = try? JSONDecoder().decode([NewAPIAccountConfig].self, from: newApiData) {
+            self.newAPIAccounts = decoded
+        } else {
+            self.newAPIAccounts = []
+        }
+        self.screenAssistantBaseURL = defaults.string(forKey: Keys.screenAssistantBaseURL) ?? "https://api.openai.com/v1"
+        self.screenAssistantModel = defaults.string(forKey: Keys.screenAssistantModel) ?? "gpt-4o-mini"
+        self.shelfMoveOnDragOut = defaults.bool(forKey: Keys.shelfMoveOnDragOut)
+        self.saveClipboardAcrossRestarts = defaults.object(forKey: Keys.saveClipboardAcrossRestarts) as? Bool ?? true
+        self.useMaccyClipboard = defaults.bool(forKey: Keys.useMaccyClipboard)
+        self.terminalAutoFocusOnRun = defaults.bool(forKey: Keys.terminalAutoFocusOnRun)
+        if let hkData = defaults.data(forKey: Keys.hotkeyBindings),
+           let decoded = try? JSONDecoder().decode([String: HotkeyBinding].self, from: hkData) {
+            var map = HotkeyBinding.defaultBindings()
+            for (k, v) in decoded {
+                if let action = TnotchHotkeyAction(rawValue: k) {
+                    map[action] = v
+                }
+            }
+            self.hotkeyBindings = map
+        } else {
+            self.hotkeyBindings = HotkeyBinding.defaultBindings()
+        }
     }
 
     public func isTabEnabled(_ tab: NotchTab) -> Bool {

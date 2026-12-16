@@ -65,6 +65,31 @@ public struct AIProviderUsageSummary: Identifiable, Sendable, Equatable {
     public let lastActiveAt: Date?
     public let fiveHourWindowResetIn: TimeInterval?
     public let eventCountToday: Int
+    public let cachedTokensToday: Int
+    public let estimatedTodayCostUSD: Double
+
+    public init(
+        provider: AIProviderKind,
+        timestampProvider: Never? = nil,
+        todayTokens: Int,
+        fiveHourTokens: Int,
+        latestModel: String?,
+        lastActiveAt: Date?,
+        fiveHourWindowResetIn: TimeInterval?,
+        eventCountToday: Int,
+        cachedTokensToday: Int = 0,
+        estimatedTodayCostUSD: Double = 0
+    ) {
+        self.provider = provider
+        self.todayTokens = todayTokens
+        self.fiveHourTokens = fiveHourTokens
+        self.latestModel = latestModel
+        self.lastActiveAt = lastActiveAt
+        self.fiveHourWindowResetIn = fiveHourWindowResetIn
+        self.eventCountToday = eventCountToday
+        self.cachedTokensToday = cachedTokensToday
+        self.estimatedTodayCostUSD = estimatedTodayCostUSD
+    }
 
     public var isActiveRecently: Bool {
         guard let last = lastActiveAt else { return false }
@@ -395,6 +420,15 @@ public enum AIUsageLogParser {
             let windowEvents = list.filter { $0.timestamp >= fiveHourCutoff && $0.timestamp <= now.addingTimeInterval(60) }
 
             let todayTokens = todayEvents.reduce(0) { $0 + $1.totalTokens }
+            let cachedToday = todayEvents.reduce(0) { $0 + $1.cachedTokens }
+            let todayCost = todayEvents.reduce(0.0) { partial, ev in
+                partial + AIUsageCostEstimator.estimateUSD(
+                    inputTokens: ev.inputTokens,
+                    outputTokens: ev.outputTokens,
+                    cachedTokens: ev.cachedTokens,
+                    model: ev.model
+                )
+            }
             let windowTokens = windowEvents.reduce(0) { $0 + $1.totalTokens }
             let latest = list.max { $0.timestamp < $1.timestamp }
 
@@ -413,7 +447,9 @@ public enum AIUsageLogParser {
                 latestModel: latest?.model,
                 lastActiveAt: latest?.timestamp,
                 fiveHourWindowResetIn: resetIn,
-                eventCountToday: todayEvents.count
+                eventCountToday: todayEvents.count,
+                cachedTokensToday: cachedToday,
+                estimatedTodayCostUSD: todayCost
             )
         }
 

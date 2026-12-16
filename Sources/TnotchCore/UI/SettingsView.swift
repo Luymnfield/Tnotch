@@ -1,10 +1,13 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 public enum SettingsSection: String, CaseIterable, Identifiable {
     case general = "General"
     case appearance = "Appearance"
     case modules = "Modules"
+    case shortcuts = "Shortcuts"
+    case integrations = "Integrations"
     case about = "About"
 
     public var id: String { rawValue }
@@ -14,6 +17,8 @@ public enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return "gearshape.fill"
         case .appearance: return "sparkles.rectangle.stack"
         case .modules: return "square.grid.2x2.fill"
+        case .shortcuts: return "command.square.fill"
+        case .integrations: return "cloud.fill"
         case .about: return "info.circle.fill"
         }
     }
@@ -23,6 +28,8 @@ public enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return .gray
         case .appearance: return .blue
         case .modules: return .purple
+        case .shortcuts: return .orange
+        case .integrations: return .teal
         case .about: return .cyan
         }
     }
@@ -33,6 +40,11 @@ public struct SettingsView: View {
     @ObservedObject private var settings: TnotchSettings
     @ObservedObject private var updateService: UpdateService
     @State private var selection: SettingsSection = .general
+    @State private var copilotTokenDraft: String = ""
+    @State private var openRouterKeyDraft: String = ""
+    @State private var deepSeekKeyDraft: String = ""
+    @State private var assistantKeyDraft: String = ""
+    @State private var porterStatus: String?
 
     public init(coordinator: NotchCoordinator) {
         self.coordinator = coordinator
@@ -67,6 +79,10 @@ public struct SettingsView: View {
                         appearanceSection
                     case .modules:
                         modulesSection
+                    case .shortcuts:
+                        shortcutsSection
+                    case .integrations:
+                        integrationsSection
                     case .about:
                         aboutSection
                     }
@@ -76,7 +92,13 @@ public struct SettingsView: View {
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(width: 640, height: 430)
+        .frame(width: 670, height: 470)
+        .onAppear {
+            copilotTokenDraft = AIKeychainStore.load(account: CloudAIQuotaService.copilotKeyAccount) ?? ""
+            openRouterKeyDraft = AIKeychainStore.load(account: CloudAIQuotaService.openRouterKeyAccount) ?? ""
+            deepSeekKeyDraft = AIKeychainStore.load(account: CloudAIQuotaService.deepSeekKeyAccount) ?? ""
+            assistantKeyDraft = coordinator.screenAssistant.loadAPIKey()
+        }
     }
 
     private var generalSection: some View {
@@ -117,6 +139,18 @@ public struct SettingsView: View {
                         ForEach(NSScreen.screens.map(DisplayGeometryInput.init(screen:)), id: \.displayID) { disp in
                             Text("\(disp.localizedName)\(disp.hasHardwareNotch ? " · Notch" : "")")
                                 .tag(disp.displayID)
+                        }
+                    }
+
+                    Picker("Language", selection: $settings.appLanguage) {
+                        ForEach(TnotchLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+
+                    Picker("Fullscreen behavior", selection: $settings.fullscreenHidePolicy) {
+                        ForEach(FullscreenHidePolicy.allCases) { policy in
+                            Text(policy.rawValue).tag(policy)
                         }
                     }
                 }
@@ -170,6 +204,15 @@ public struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+
+                    Picker("HUD presentation", selection: $settings.osdStyle) {
+                        ForEach(NotchOSDStyle.allCases) { style in
+                            Text(style.rawValue).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle("Show floating mini media pill when collapsed", isOn: $settings.enableFloatingMediaControls)
 
                     Divider()
 
@@ -305,8 +348,48 @@ public struct SettingsView: View {
 
                     Divider()
 
-                    Toggle("System HUDs (Volume, Brightness, Wi-Fi, Charging)", isOn: $settings.enableSystemHUDs)
+                    Toggle("System HUDs (Volume, Brightness, Caps Lock, DND)", isOn: $settings.enableSystemHUDs)
                     Toggle("Bluetooth & AirPods connection HUD", isOn: $settings.enableBluetoothHUD)
+                    Toggle("Privacy camera & mic active indicators", isOn: $settings.enablePrivacyIndicators)
+                    Toggle("Browser download live activity", isOn: $settings.enableDownloadActivity)
+                    Toggle("Play subtle native sound chimes", isOn: $settings.enableSoundFeedback)
+                }
+                .padding(6)
+            }
+
+            GroupBox("Shelf, Clipboard & Terminal") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Allow moving files when dragging out of Shelf", isOn: $settings.shelfMoveOnDragOut)
+                    Toggle("Save Clipboard history across restarts", isOn: $settings.saveClipboardAcrossRestarts)
+                    Toggle("Use Maccy as external clipboard app", isOn: $settings.useMaccyClipboard)
+                    Toggle("Auto-focus Terminal tab when shell session runs", isOn: $settings.terminalAutoFocusOnRun)
+                }
+                .padding(6)
+            }
+
+            GroupBox("Calendar & Reminders") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("Calendar view", selection: $settings.calendarViewMode) {
+                        ForEach(CalendarViewMode.allCases) { m in
+                            Text(m.rawValue).tag(m)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Toggle("Show date picker sidebar", isOn: $settings.showCalendarDatePicker)
+                    Toggle("Hide Calendar on Home while music plays", isOn: $settings.hideCalendarWhenMusicPlays)
+
+                    Picker("Open day on double-click in", selection: $settings.calendarExternalApp) {
+                        ForEach(CalendarExternalApp.allCases) { app in
+                            Text(app.rawValue).tag(app)
+                        }
+                    }
+
+                    if coordinator.calendarService.reminderAuthState != .authorized {
+                        Button("Grant Reminders Access") {
+                            coordinator.calendarService.requestRemindersAccess()
+                        }
+                    }
                 }
                 .padding(6)
             }
@@ -315,6 +398,8 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle("Show Lock Screen player & widgets on lock", isOn: $settings.enableLockScreenPlayer)
                     Toggle("Hide while screensaver is active", isOn: $settings.hideLockScreenOnScreensaver)
+                    Toggle("Dark Lock Screen widget backdrop", isOn: $settings.lockScreenDarkAppearance)
+                    Toggle("Colored weather, battery & timer gauges", isOn: $settings.lockScreenColoredGauges)
 
                     Picker("Lock indicator", selection: $settings.lockScreenStyle) {
                         ForEach(LockScreenStyle.allCases) { style in
@@ -431,6 +516,131 @@ public struct SettingsView: View {
         }
     }
 
+    private var shortcutsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Global Shortcuts")
+                .font(.title2.weight(.semibold))
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(TnotchHotkeyAction.allCases) { action in
+                        let binding = settings.hotkeyBindings[action] ?? HotkeyBinding(keyCode: 0, modifiers: 0, enabled: false)
+                        HStack {
+                            Text(action.rawValue)
+                            Spacer()
+                            Text(binding.displayString)
+                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            Toggle("", isOn: Binding(
+                                get: { binding.enabled },
+                                set: { enabled in
+                                    var updated = binding
+                                    updated.enabled = enabled
+                                    settings.hotkeyBindings[action] = updated
+                                }
+                            ))
+                            .labelsHidden()
+                        }
+                    }
+                    Divider()
+                    Button("Restore Default Shortcuts") {
+                        settings.hotkeyBindings = HotkeyBinding.defaultBindings()
+                    }
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    private var integrationsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("AI, Cloud Quotas & Screen Assistant")
+                .font(.title2.weight(.semibold))
+
+            GroupBox("Screen Assistant (OpenAI-Compatible)") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Base URL")
+                        Spacer()
+                        TextField("https://api.openai.com/v1", text: $settings.screenAssistantBaseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    HStack {
+                        Text("Model")
+                        Spacer()
+                        TextField("gpt-4o-mini", text: $settings.screenAssistantModel)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                    }
+                    HStack {
+                        Text("API Key (Keychain)")
+                        Spacer()
+                        SecureField("sk-…", text: $assistantKeyDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 240)
+                            .onChange(of: assistantKeyDraft) { _, newVal in
+                                coordinator.screenAssistant.saveAPIKey(newVal)
+                            }
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox("Cloud AI Quotas (Keychain-backed)") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Show remaining quota instead of used quota", isOn: $settings.aiShowRemainingQuota)
+                    Divider()
+                    Toggle("GitHub Copilot Quota", isOn: $settings.enableCopilotQuota)
+                    if settings.enableCopilotQuota {
+                        HStack {
+                            Text("Host / Token")
+                            Spacer()
+                            TextField("github.com", text: $settings.copilotEnterpriseHost)
+                                .textFieldStyle(.roundedBorder).frame(width: 120)
+                            SecureField("ghp_…", text: $copilotTokenDraft)
+                                .textFieldStyle(.roundedBorder).frame(width: 150)
+                                .onChange(of: copilotTokenDraft) { _, v in
+                                    AIKeychainStore.save(account: CloudAIQuotaService.copilotKeyAccount, secret: v)
+                                }
+                        }
+                    }
+                    Toggle("OpenRouter Credits", isOn: $settings.enableOpenRouterQuota)
+                    if settings.enableOpenRouterQuota {
+                        HStack {
+                            Text("API Key")
+                            Spacer()
+                            SecureField("sk-or-…", text: $openRouterKeyDraft)
+                                .textFieldStyle(.roundedBorder).frame(width: 220)
+                                .onChange(of: openRouterKeyDraft) { _, v in
+                                    AIKeychainStore.save(account: CloudAIQuotaService.openRouterKeyAccount, secret: v)
+                                }
+                        }
+                    }
+                    Toggle("DeepSeek Prepaid Balance", isOn: $settings.enableDeepSeekQuota)
+                    if settings.enableDeepSeekQuota {
+                        HStack {
+                            Text("API Key")
+                            Spacer()
+                            SecureField("sk-…", text: $deepSeekKeyDraft)
+                                .textFieldStyle(.roundedBorder).frame(width: 220)
+                                .onChange(of: deepSeekKeyDraft) { _, v in
+                                    AIKeychainStore.save(account: CloudAIQuotaService.deepSeekKeyAccount, secret: v)
+                                }
+                        }
+                    }
+                    Button("Refresh Cloud Quotas Now") {
+                        coordinator.refreshCloudAIQuotas()
+                    }
+                }
+                .padding(6)
+            }
+        }
+    }
+
     private var aboutSection: some View {
         VStack(alignment: .center, spacing: 14) {
             if let icon = Self.loadAppIconImage() {
@@ -463,7 +673,21 @@ public struct SettingsView: View {
                 }
                 .disabled(updateService.status == .checking)
 
+                Button("Export Settings…") {
+                    exportSettingsJSON()
+                }
+
+                Button("Import Settings…") {
+                    importSettingsJSON()
+                }
+
                 updateStatusView
+            }
+
+            if let porterStatus {
+                Text(porterStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Spacer()
@@ -501,6 +725,36 @@ public struct SettingsView: View {
             Text(msg)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func exportSettingsJSON() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "tnotch-settings.json"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let data = try SettingsPorter.exportData(from: settings)
+                try data.write(to: url, options: .atomic)
+                porterStatus = "Exported settings to \(url.lastPathComponent)"
+            } catch {
+                porterStatus = error.localizedDescription
+            }
+        }
+    }
+
+    private func importSettingsJSON() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let data = try Data(contentsOf: url)
+                try SettingsPorter.importData(data, into: settings)
+                porterStatus = "Imported settings from \(url.lastPathComponent)"
+            } catch {
+                porterStatus = error.localizedDescription
+            }
         }
     }
 

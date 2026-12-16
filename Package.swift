@@ -33,7 +33,12 @@ let package = Package(
                 .linkedFramework("CoreWLAN"),
                 .linkedFramework("Network"),
                 .linkedFramework("IOBluetooth"),
-                .linkedFramework("UniformTypeIdentifiers")
+                .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreMediaIO"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("PDFKit"),
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(

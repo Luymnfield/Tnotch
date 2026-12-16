@@ -123,6 +123,18 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
         clipItem.target = self
         menu.addItem(clipItem)
 
+        let pickerItem = NSMenuItem(title: "Screen Color Picker", action: #selector(openColorPickerAction), keyEquivalent: "c")
+        pickerItem.target = self
+        menu.addItem(pickerItem)
+
+        let assistantItem = NSMenuItem(title: "Screen AI Assistant", action: #selector(openScreenAssistantAction), keyEquivalent: "")
+        assistantItem.target = self
+        menu.addItem(assistantItem)
+
+        let popTermItem = NSMenuItem(title: "Pop Out Terminal", action: #selector(popOutTerminalAction), keyEquivalent: "")
+        popTermItem.target = self
+        menu.addItem(popTermItem)
+
         let lockPreviewItem = NSMenuItem(title: "Preview Lock Screen", action: #selector(previewLockScreenAction), keyEquivalent: "")
         lockPreviewItem.target = self
         menu.addItem(lockPreviewItem)
@@ -149,6 +161,22 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openClipboardPointerAction() {
         clipboardPointerController.toggleAtPointer(coordinator: coordinator)
+    }
+
+    @objc private func openColorPickerAction() {
+        coordinator.colorPicker.sampleFromScreen { [weak self] in
+            self?.coordinator.expand(tab: .tools)
+        }
+    }
+
+    @objc private func openScreenAssistantAction() {
+        coordinator.screenAssistant.captureInteractiveRegion()
+        coordinator.expand(tab: .tools)
+    }
+
+    @objc private func popOutTerminalAction() {
+        coordinator.terminalService.startIfNeeded()
+        coordinator.terminalPopOut.togglePopOut(coordinator: coordinator)
     }
 
     @objc private func previewLockScreenAction() {

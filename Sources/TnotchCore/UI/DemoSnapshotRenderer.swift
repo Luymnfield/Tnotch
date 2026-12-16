@@ -20,7 +20,8 @@ public enum DemoSnapshotRenderer {
             ("demo-expanded-calendar.png", .demo(isExpanded: true, tab: .calendar, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-clipboard.png", .demo(isExpanded: true, tab: .clipboard, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-terminal.png", .demo(isExpanded: true, tab: .terminal, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
-            ("demo-expanded-timer.png", .demo(isExpanded: true, tab: .timer, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true)
+            ("demo-expanded-timer.png", .demo(isExpanded: true, tab: .timer, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
+            ("demo-expanded-tools.png", .demo(isExpanded: true, tab: .tools, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true)
         ]
 
         var written: [URL] = []

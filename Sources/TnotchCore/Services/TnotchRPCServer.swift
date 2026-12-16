@@ -114,6 +114,33 @@ public final class TnotchRPCServer: ObservableObject {
             coordinator?.utilities.startTimer(seconds: seconds, label: label)
             return encodeJSON(["jsonrpc": "2.0", "result": ["started": true, "seconds": seconds], "id": id])
 
+        case "tnotch.registerExtension":
+            let extID = (params["id"] as? String) ?? UUID().uuidString
+            let title = (params["title"] as? String) ?? "Extension"
+            let subtitle = (params["subtitle"] as? String) ?? ""
+            let symbol = (params["symbol"] as? String) ?? "puzzlepiece.extension.fill"
+            let badge = params["badge"] as? String
+            let lines = (params["lines"] as? [String]) ?? []
+            let actionURL = params["actionURL"] as? String
+            coordinator?.extensionHost.upsert(
+                ExtensionWidgetPayload(
+                    id: extID,
+                    title: title,
+                    subtitle: subtitle,
+                    symbolName: symbol,
+                    badgeText: badge,
+                    contentLines: lines,
+                    actionURL: actionURL
+                )
+            )
+            return encodeJSON(["jsonrpc": "2.0", "result": ["registered": true, "id": extID], "id": id])
+
+        case "tnotch.removeExtension":
+            if let extID = params["id"] as? String {
+                coordinator?.extensionHost.remove(id: extID)
+            }
+            return encodeJSON(["jsonrpc": "2.0", "result": ["removed": true], "id": id])
+
         default:
             return encodeJSON(["jsonrpc": "2.0", "error": ["code": -32601, "message": "Method not found: \(method)"], "id": id])
         }

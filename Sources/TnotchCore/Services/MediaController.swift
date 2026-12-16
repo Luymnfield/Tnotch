@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import CoreGraphics
 import Foundation
@@ -9,6 +10,7 @@ public enum MediaPlayerSource: String, CaseIterable, Codable, Identifiable, Send
     case qqMusic = "QQ Music"
     case tidal = "TIDAL"
     case youtubeMusic = "YouTube Music"
+    case amazonMusic = "Amazon Music"
     case cider = "Cider"
     case none = "No Player Active"
 
@@ -22,6 +24,7 @@ public enum MediaPlayerSource: String, CaseIterable, Codable, Identifiable, Send
         case .qqMusic: return ["com.tencent.QQMusicMac"]
         case .tidal: return ["com.tidal.desktop"]
         case .youtubeMusic: return ["com.github.th-ch.youtube-music", "app.ytmdesktop.electron"]
+        case .amazonMusic: return ["com.amazon.music"]
         case .cider: return ["sh.cider.electron", "org.cider.Cider"]
         case .none: return []
         }
@@ -43,9 +46,24 @@ public enum MediaSourcePreference: String, CaseIterable, Codable, Identifiable, 
     case qqMusic = "QQ Music"
     case tidal = "TIDAL"
     case youtubeMusic = "YouTube Music"
+    case amazonMusic = "Amazon Music"
     case cider = "Cider"
 
     public var id: String { rawValue }
+}
+
+public struct AirPlayRouteItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public var isSelected: Bool
+    public let kindSymbol: String
+
+    public init(id: String, name: String, isSelected: Bool, kindSymbol: String = "airplayaudio") {
+        self.id = id
+        self.name = name
+        self.isSelected = isSelected
+        self.kindSymbol = kindSymbol
+    }
 }
 
 public struct MediaPlaybackState: Sendable, Equatable {
@@ -111,6 +129,7 @@ public struct MediaPlaybackState: Sendable, Equatable {
 @MainActor
 public final class MediaController: ObservableObject {
     @Published public private(set) var state: MediaPlaybackState
+    @Published public private(set) var airPlayRoutes: [AirPlayRouteItem] = []
 
     public let lyricsService: LyricsService
     public var sourcePreference: MediaSourcePreference = .auto
@@ -121,17 +140,20 @@ public final class MediaController: ObservableObject {
     private var isQuerying = false
     private var lastTrackKey = ""
     private var lastSeekTimestamp: Date?
+    private let isDemo: Bool
 
     public init(
         state: MediaPlaybackState = MediaPlaybackState(),
-        lyricsService: LyricsService? = nil
+        lyricsService: LyricsService? = nil,
+        isDemo: Bool = false
     ) {
         self.state = state
         self.lyricsService = lyricsService ?? LyricsService()
+        self.isDemo = isDemo
     }
 
     public static func demo() -> MediaController {
-        MediaController(state: .samplePlaying(), lyricsService: .demo())
+        MediaController(state: .samplePlaying(), lyricsService: .demo(), isDemo: true)
     }
 
     public func start(interval: TimeInterval = 1.5) {
@@ -275,6 +297,68 @@ public final class MediaController: ObservableObject {
         }
     }
 
+    public func refreshAirPlayRoutes() {
+        guard !isDemo else {
+            airPlayRoutes = [
+                AirPlayRouteItem(id: "mac", name: "MacBook Pro Speakers", isSelected: true, kindSymbol: "laptopcomputer"),
+                AirPlayRouteItem(id: "homepod", name: "Studio HomePod", isSelected: false, kindSymbol: "homepodmini.fill")
+            ]
+            return
+        }
+        Task.detached(priority: .utility) {
+            let script = """
+            tell application "Music"
+                if not running then return ""
+                set out to ""
+                try
+                    repeat with d in (get AirPlay devices)
+                        set out to out & (name of d) & "::" & ((selected of d) as string) & "||"
+                    end repeat
+                end try
+                return out
+            end tell
+            """
+            let raw = Self.runAppleScript(script)?.stringValue ?? ""
+            var parsed: [AirPlayRouteItem] = []
+            for entry in raw.components(separatedBy: "||") where !entry.isEmpty {
+                let cols = entry.components(separatedBy: "::")
+                if cols.count == 2 {
+                    let name = cols[0]
+                    let selected = cols[1].lowercased() == "true"
+                    let sym = name.localizedCaseInsensitiveContains("HomePod") ? "homepodmini.fill" : (name.localizedCaseInsensitiveContains("Mac") ? "laptopcomputer" : "airplayaudio")
+                    parsed.append(AirPlayRouteItem(id: name, name: name, isSelected: selected, kindSymbol: sym))
+                }
+            }
+            let routesSnapshot = parsed
+            await MainActor.run {
+                self.airPlayRoutes = routesSnapshot
+            }
+        }
+    }
+
+    public func selectAirPlayRoute(_ route: AirPlayRouteItem) {
+        guard !isDemo else {
+            airPlayRoutes = airPlayRoutes.map {
+                AirPlayRouteItem(id: $0.id, name: $0.name, isSelected: $0.id == route.id ? !$0.isSelected : $0.isSelected, kindSymbol: $0.kindSymbol)
+            }
+            return
+        }
+        let escaped = route.name.replacingOccurrences(of: "\"", with: "\\\"")
+        let nextSel = !route.isSelected
+        Task.detached(priority: .userInitiated) {
+            _ = Self.runAppleScript("""
+            tell application "Music"
+                try
+                    set selected of (first AirPlay device whose name is "\(escaped)") to \(nextSel ? "true" : "false")
+                end try
+            end tell
+            """)
+            await MainActor.run {
+                self.refreshAirPlayRoutes()
+            }
+        }
+    }
+
     private func sendCommand(action: String) {
         let runningBundles = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let resolvedSource: MediaPlayerSource = {
@@ -303,7 +387,7 @@ public final class MediaController: ObservableObject {
                 default: path = "/api/v1/playback/previous"
                 }
                 await Self.sendCiderCommand(path: path, token: token)
-            case .neteaseMusic, .qqMusic, .tidal, .youtubeMusic:
+            case .neteaseMusic, .qqMusic, .tidal, .youtubeMusic, .amazonMusic:
                 let keyCode: Int32
                 switch action {
                 case "playpause": keyCode = 16 // NX_KEYTYPE_PLAY
@@ -334,13 +418,14 @@ public final class MediaController: ObservableObject {
         let order: [MediaPlayerSource]
         switch preference {
         case .auto:
-            order = [.appleMusic, .spotify, .cider, .neteaseMusic, .qqMusic, .tidal, .youtubeMusic]
+            order = [.appleMusic, .spotify, .cider, .neteaseMusic, .qqMusic, .tidal, .youtubeMusic, .amazonMusic]
         case .appleMusic: order = [.appleMusic]
         case .spotify: order = [.spotify]
         case .neteaseMusic: order = [.neteaseMusic]
         case .qqMusic: order = [.qqMusic]
         case .tidal: order = [.tidal]
         case .youtubeMusic: order = [.youtubeMusic]
+        case .amazonMusic: order = [.amazonMusic]
         case .cider: order = [.cider]
         }
 
@@ -356,7 +441,7 @@ public final class MediaController: ObservableObject {
                 if let s = querySpotify() { return s }
             case .cider:
                 if let c = await queryCider(token: ciderToken) { return c }
-            case .neteaseMusic, .qqMusic, .tidal, .youtubeMusic:
+            case .neteaseMusic, .qqMusic, .tidal, .youtubeMusic, .amazonMusic:
                 if let w = queryWindowTitlePlayer(source: src) { return w }
             case .none:
                 break
@@ -454,10 +539,29 @@ public final class MediaController: ObservableObject {
             end try
         end tell
         """
-        guard let text = runAppleScript(script)?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
+        if let text = runAppleScript(script)?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return text
         }
-        return text
+        // Fallback: inspect local file ID3/MP4 embedded lyrics tag via AVAsset when track is on disk.
+        let pathScript = """
+        tell application "Music"
+            try
+                set loc to location of current track
+                return POSIX path of loc
+            on error
+                return ""
+            end try
+        end tell
+        """
+        if let posix = runAppleScript(pathScript)?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !posix.isEmpty,
+           FileManager.default.fileExists(atPath: posix) {
+            let asset = AVURLAsset(url: URL(fileURLWithPath: posix))
+            if let assetLyrics = asset.lyrics, !assetLyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return assetLyrics
+            }
+        }
+        return nil
     }
 
     nonisolated private static func querySpotify() -> MediaPlaybackState? {

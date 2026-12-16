@@ -125,6 +125,50 @@ public enum CalendarGridBuilder {
     }
 }
 
+public enum CalendarViewMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case threeDays = "3 Days"
+    case week = "Week"
+    case month = "Month"
+
+    public var id: String { rawValue }
+}
+
+public enum CalendarExternalApp: String, CaseIterable, Codable, Identifiable, Sendable {
+    case appleCalendar = "Calendar"
+    case fantastical = "Fantastical"
+    case notionCalendar = "Notion Calendar"
+
+    public var id: String { rawValue }
+}
+
+public struct ReminderItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let dueDate: Date?
+    public let listName: String
+    public let isCompleted: Bool
+
+    public init(id: String, title: String, dueDate: Date?, listName: String = "Reminders", isCompleted: Bool = false) {
+        self.id = id
+        self.title = title
+        self.dueDate = dueDate
+        self.listName = listName
+        self.isCompleted = isCompleted
+    }
+}
+
+public struct AppleNoteItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let snippet: String
+
+    public init(id: String, title: String, snippet: String) {
+        self.id = id
+        self.title = title
+        self.snippet = snippet
+    }
+}
+
 public enum CalendarAuthorizationState: String, Sendable {
     case notDetermined
     case authorized
@@ -134,7 +178,10 @@ public enum CalendarAuthorizationState: String, Sendable {
 @MainActor
 public final class CalendarService: ObservableObject {
     @Published public private(set) var authorizationState: CalendarAuthorizationState = .notDetermined
+    @Published public private(set) var reminderAuthState: CalendarAuthorizationState = .notDetermined
     @Published public private(set) var events: [CalendarEventItem] = []
+    @Published public private(set) var reminders: [ReminderItem] = []
+    @Published public private(set) var recentNotes: [AppleNoteItem] = []
     @Published public var displayedMonth: Date = Date()
     @Published public var selectedDate: Date = Date()
 
@@ -179,6 +226,15 @@ public final class CalendarService: ObservableObject {
             CalendarEventItem(id: "d4", title: "Weekly Planning", startDate: e4.0, endDate: e4.1, calendarName: "Work", colorHex: "#8FAEC9"),
             CalendarEventItem(id: "d5", title: "Product Demo", startDate: e5.0, endDate: e5.1, calendarName: "Engineering", colorHex: "#D6AE70")
         ]
+        svc.reminderAuthState = .authorized
+        svc.reminders = [
+            ReminderItem(id: "r1", title: "Ship Tnotch v1.1 release notes", dueDate: now.addingTimeInterval(2400), listName: "Work"),
+            ReminderItem(id: "r2", title: "Review Apple HIG icons", dueDate: tomorrow, listName: "Design")
+        ]
+        svc.recentNotes = [
+            AppleNoteItem(id: "n1", title: "Tnotch Roadmap", snippet: "Color picker, LocalSend, Screen Assistant, Hotkeys"),
+            AppleNoteItem(id: "n2", title: "Meeting Notes", snippet: "Pure Display P3 black bezel integration verified")
+        ]
         return svc
     }
 
@@ -217,11 +273,142 @@ public final class CalendarService: ObservableObject {
         }
     }
 
+    public func requestRemindersAccess() {
+        guard !isDemo else { return }
+        Task {
+            do {
+                let granted = try await store.requestFullAccessToReminders()
+                await MainActor.run {
+                    self.reminderAuthState = granted ? .authorized : .denied
+                    if granted {
+                        self.fetchReminders()
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.updateAuthorizationState()
+                }
+            }
+        }
+    }
+
+    public func toggleReminderComplete(_ item: ReminderItem) {
+        if isDemo {
+            reminders = reminders.map {
+                $0.id == item.id ? ReminderItem(id: $0.id, title: $0.title, dueDate: $0.dueDate, listName: $0.listName, isCompleted: !$0.isCompleted) : $0
+            }
+            return
+        }
+        guard let ekReminder = store.calendarItem(withIdentifier: item.id) as? EKReminder else { return }
+        ekReminder.isCompleted.toggle()
+        try? store.save(ekReminder, commit: true)
+        fetchReminders()
+    }
+
+    public func openDayInExternalCalendar(_ date: Date, app: CalendarExternalApp) {
+        let timestamp = Int(date.timeIntervalSince1970)
+        let bundleID: String
+        let deepLink: URL?
+        switch app {
+        case .appleCalendar:
+            bundleID = "com.apple.iCal"
+            deepLink = URL(string: "ical://ekevent?date=\(timestamp)")
+        case .fantastical:
+            bundleID = "com.flexibits.fantastical2.mac"
+            let fmt = DateFormatter()
+            fmt.dateFormat = "yyyy-MM-dd"
+            deepLink = URL(string: "x-fantastical3://show/calendar/\(fmt.string(from: date))")
+        case .notionCalendar:
+            bundleID = "com.cron.electron"
+            deepLink = nil
+        }
+        if let deepLink, NSWorkspace.shared.open(deepLink) {
+            return
+        }
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    nonisolated public static func periodDays(for mode: CalendarViewMode, referenceDate: Date, calendar: Calendar = .current) -> [Date] {
+        let start: Date
+        let count: Int
+        switch mode {
+        case .threeDays:
+            start = calendar.startOfDay(for: referenceDate)
+            count = 3
+        case .week:
+            var cal = calendar
+            cal.firstWeekday = 2
+            let comps = cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: referenceDate)
+            start = cal.date(from: comps) ?? cal.startOfDay(for: referenceDate)
+            count = 7
+        case .month:
+            return []
+        }
+        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+    }
+
     public func refresh() {
         guard !isDemo else { return }
         updateAuthorizationState()
         if authorizationState == .authorized {
             fetchEvents()
+        }
+        if reminderAuthState == .authorized {
+            fetchReminders()
+        }
+    }
+
+    public func refreshAppleNotesIfAuthorized() {
+        guard !isDemo else { return }
+        Task.detached(priority: .utility) {
+            let script = """
+            tell application "Notes"
+                if not running then return ""
+                set out to ""
+                try
+                    set topNotes to items 1 thru 3 of notes
+                    repeat with n in topNotes
+                        set out to out & (id of n) & "::" & (name of n) & "::" & (plaintext of n) & "||"
+                    end repeat
+                end try
+                return out
+            end tell
+            """
+            guard let appleScript = NSAppleScript(source: script) else { return }
+            var err: NSDictionary?
+            let raw = appleScript.executeAndReturnError(&err).stringValue ?? ""
+            guard err == nil, !raw.isEmpty else { return }
+            var parsed: [AppleNoteItem] = []
+            for row in raw.components(separatedBy: "||") where !row.isEmpty {
+                let cols = row.components(separatedBy: "::")
+                if cols.count >= 2 {
+                    let snippet = cols.count >= 3 ? String(cols[2].prefix(90)).replacingOccurrences(of: "\n", with: " ") : ""
+                    parsed.append(AppleNoteItem(id: cols[0], title: cols[1], snippet: snippet))
+                }
+            }
+            await MainActor.run {
+                self.recentNotes = parsed
+            }
+        }
+    }
+
+    private func fetchReminders() {
+        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: Date().addingTimeInterval(7 * 86400), calendars: nil)
+        store.fetchReminders(matching: predicate) { [weak self] found in
+            let items = (found ?? []).prefix(12).map { rem in
+                ReminderItem(
+                    id: rem.calendarItemIdentifier,
+                    title: rem.title ?? "Reminder",
+                    dueDate: rem.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
+                    listName: rem.calendar?.title ?? "Reminders",
+                    isCompleted: rem.isCompleted
+                )
+            }
+            Task { @MainActor in
+                self?.reminders = items
+            }
         }
     }
 
@@ -278,6 +465,18 @@ public final class CalendarService: ObservableObject {
             authorizationState = .denied
         @unknown default:
             authorizationState = .denied
+        }
+
+        let remStatus = EKEventStore.authorizationStatus(for: .reminder)
+        switch remStatus {
+        case .fullAccess, .authorized:
+            reminderAuthState = .authorized
+        case .notDetermined:
+            reminderAuthState = .notDetermined
+        case .denied, .restricted, .writeOnly:
+            reminderAuthState = .denied
+        @unknown default:
+            reminderAuthState = .denied
         }
     }
 

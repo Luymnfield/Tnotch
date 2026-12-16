@@ -75,6 +75,12 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <string>Tnotch displays your upcoming calendar events and schedule inside the notch.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Tnotch displays your upcoming calendar events and schedule inside the notch.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Tnotch displays your upcoming reminders inside the notch and Lock Screen widgets.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Tnotch displays your upcoming reminders inside the notch and Lock Screen widgets.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Tnotch uses the camera solely for the built-in Webcam Mirror preview when you open it.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Tnotch displays battery and connection HUDs when Bluetooth headphones or accessories connect.</string>
     <key>NSAppleEventsUsageDescription</key>

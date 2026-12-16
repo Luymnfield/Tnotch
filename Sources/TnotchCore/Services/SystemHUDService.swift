@@ -8,6 +8,14 @@ import IOKit
 import IOKit.ps
 import Network
 
+public enum NotchOSDStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case notchWings = "Notch Wings"
+    case circular = "Circular Ring"
+    case vertical = "Vertical Pill"
+
+    public var id: String { rawValue }
+}
+
 public enum NotchHUDKind: Equatable, Sendable {
     case volume(level: Double, isMuted: Bool)
     case brightness(level: Double)
@@ -15,6 +23,8 @@ public enum NotchHUDKind: Equatable, Sendable {
     case wifi(connected: Bool, networkName: String, isHotspot: Bool)
     case charging(percent: Int, watts: Int?, isCharging: Bool)
     case bluetooth(deviceName: String, batteryPercent: Int?, leftBattery: Int?, rightBattery: Int?, caseBattery: Int?, symbolName: String, isConnected: Bool)
+    case capsLock(isOn: Bool)
+    case focusMode(isEnabled: Bool, name: String)
     case custom(title: String, subtitle: String?, symbolName: String)
 }
 
@@ -47,6 +57,10 @@ public struct NotchHUDItem: Identifiable, Equatable, Sendable {
             return isCharging ? "Charging" : "AC Power"
         case .bluetooth(let name, _, _, _, _, _, let connected):
             return connected ? name : "\(name) Disconnected"
+        case .capsLock(let isOn):
+            return isOn ? "Caps Lock On" : "Caps Lock Off"
+        case .focusMode(let isEnabled, let name):
+            return isEnabled ? name : "Focus Off"
         case .custom(let title, _, _):
             return title
         }
@@ -70,6 +84,10 @@ public struct NotchHUDItem: Identifiable, Equatable, Sendable {
             return isCharging ? "bolt.fill" : "powerplug.fill"
         case .bluetooth(_, _, _, _, _, let symbol, _):
             return symbol
+        case .capsLock(let isOn):
+            return isOn ? "capslock.fill" : "capslock"
+        case .focusMode(let isEnabled, _):
+            return isEnabled ? "moon.fill" : "moon"
         case .custom(_, _, let symbol):
             return symbol
         }
@@ -114,6 +132,10 @@ public struct NotchHUDItem: Identifiable, Equatable, Sendable {
                 return "\(pct)%"
             }
             return "Ready"
+        case .capsLock(let isOn):
+            return isOn ? "A" : "a"
+        case .focusMode(let isEnabled, _):
+            return isEnabled ? "DND" : "Off"
         case .custom(_, let subtitle, _):
             return subtitle
         }
@@ -137,14 +159,19 @@ public final class SystemHUDService: ObservableObject {
     @Published public private(set) var customLiveActivity: CustomLiveActivity?
     @Published public private(set) var currentVolume: Double = 0.5
     @Published public private(set) var isMuted: Bool = false
+    @Published public private(set) var isCapsLockOn: Bool = false
+    @Published public private(set) var isFocusActive: Bool = false
+    @Published public private(set) var isBetterDisplayRunning: Bool = false
 
     private var dismissTask: Task<Void, Never>?
     private var pollTimer: Timer?
     private var pathMonitor: NWPathMonitor?
+    private var flagsMonitor: Any?
 
     private var observedOutputDeviceID: AudioObjectID = kAudioObjectUnknown
     private var lastBrightness: Float?
     private var lastPluggedIn: Bool?
+    private var lastLowBatteryWarned: Bool = false
     private var suppressInitialEvents = true
 
     private let displayServicesHandle: UnsafeMutableRawPointer?
@@ -182,8 +209,12 @@ public final class SystemHUDService: ObservableObject {
         refreshVolumeState(showHUD: false)
         lastBrightness = readDisplayBrightness()
         lastPluggedIn = readPowerPluggedState().plugged
+        isCapsLockOn = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
+        isFocusActive = readFocusAssertionsActive()
+        isBetterDisplayRunning = detectBetterDisplayOrLunar()
 
         installCoreAudioListeners()
+        installCapsLockMonitor()
         startNetworkMonitor()
 
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
@@ -205,6 +236,10 @@ public final class SystemHUDService: ObservableObject {
         pathMonitor = nil
         dismissTask?.cancel()
         dismissTask = nil
+        if let flagsMonitor {
+            NSEvent.removeMonitor(flagsMonitor)
+            self.flagsMonitor = nil
+        }
     }
 
     public func triggerHUD(_ kind: NotchHUDKind, duration: TimeInterval = 2.3) {
@@ -383,20 +418,72 @@ public final class SystemHUDService: ObservableObject {
             lastBrightness = currentB
         }
 
-        // 2. Charging attach/detach delta
+        // 2. Charging attach/detach delta & low-battery chime
         let power = readPowerPluggedState()
         if let prevPlug = lastPluggedIn, prevPlug != power.plugged, !suppressInitialEvents {
             if power.plugged {
                 triggerHUD(.charging(percent: power.percent ?? 100, watts: power.watts, isCharging: power.charging), duration: 2.8)
             }
         }
+        if let pct = power.percent, !power.plugged, pct <= 15, !lastLowBatteryWarned, !suppressInitialEvents {
+            lastLowBatteryWarned = true
+            SoundFeedbackService.shared.play(.lowBattery)
+            triggerHUD(.charging(percent: pct, watts: nil, isCharging: false), duration: 2.8)
+        } else if (power.percent ?? 100) > 20 || power.plugged {
+            lastLowBatteryWarned = false
+        }
         lastPluggedIn = power.plugged
 
-        // 3. Screen recording indicator
+        // 3. Focus / DND & BetterDisplay detection
+        isBetterDisplayRunning = detectBetterDisplayOrLunar()
+        let focusNow = readFocusAssertionsActive()
+        if focusNow != isFocusActive {
+            isFocusActive = focusNow
+            if !suppressInitialEvents {
+                triggerHUD(.focusMode(isEnabled: focusNow, name: "Do Not Disturb"), duration: 2.2)
+            }
+        }
+
+        // 4. Screen recording indicator
         let recordingActive = detectScreenRecording()
         if recordingActive != isScreenRecording {
             isScreenRecording = recordingActive
         }
+    }
+
+    private func installCapsLockMonitor() {
+        if let flagsMonitor {
+            NSEvent.removeMonitor(flagsMonitor)
+        }
+        flagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let capsOn = event.modifierFlags.contains(.capsLock)
+            Task { @MainActor in
+                guard let self, capsOn != self.isCapsLockOn else { return }
+                self.isCapsLockOn = capsOn
+                self.triggerHUD(.capsLock(isOn: capsOn), duration: 1.6)
+            }
+        }
+    }
+
+    private func detectBetterDisplayOrLunar() -> Bool {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        return running.contains("pro.betterdisplay.BetterDisplay") || running.contains("fyi.lunar.Lunar")
+    }
+
+    private func readFocusAssertionsActive() -> Bool {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/DoNotDisturb/DB/Assertions.json")
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let records = json["data"] as? [[String: Any]] else {
+            return false
+        }
+        for rec in records {
+            if let store = rec["storeAssertionRecords"] as? [[String: Any]], !store.isEmpty {
+                return true
+            }
+        }
+        return false
     }
 
     public func readDisplayBrightness() -> Float? {

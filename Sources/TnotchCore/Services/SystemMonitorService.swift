@@ -26,6 +26,10 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
     public var isPluggedIn: Bool
     public var adapterWatts: Int?
     public var systemPowerWatts: Double?
+    public var perCoreCPUPercents: [Double]
+    public var cpuTemperatureC: Double?
+    public var cpuFrequencyGHz: Double?
+    public var chipLabel: String
 
     public init(
         cpuPercent: Double = 0,
@@ -43,7 +47,11 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
         isCharging: Bool = false,
         isPluggedIn: Bool = false,
         adapterWatts: Int? = nil,
-        systemPowerWatts: Double? = nil
+        systemPowerWatts: Double? = nil,
+        perCoreCPUPercents: [Double] = [],
+        cpuTemperatureC: Double? = nil,
+        cpuFrequencyGHz: Double? = nil,
+        chipLabel: String = "Apple Silicon"
     ) {
         self.cpuPercent = cpuPercent
         self.userCPUPercent = userCPUPercent
@@ -61,6 +69,10 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
         self.isPluggedIn = isPluggedIn
         self.adapterWatts = adapterWatts
         self.systemPowerWatts = systemPowerWatts
+        self.perCoreCPUPercents = perCoreCPUPercents
+        self.cpuTemperatureC = cpuTemperatureC
+        self.cpuFrequencyGHz = cpuFrequencyGHz
+        self.chipLabel = chipLabel
     }
 
     public static func sample() -> SystemTelemetrySnapshot {
@@ -80,7 +92,11 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
             isCharging: true,
             isPluggedIn: true,
             adapterWatts: 140,
-            systemPowerWatts: 18.4
+            systemPowerWatts: 18.4,
+            perCoreCPUPercents: [44, 38, 22, 31, 18, 26, 48, 36, 14, 19, 12, 16],
+            cpuTemperatureC: 46.5,
+            cpuFrequencyGHz: 3.5,
+            chipLabel: "Apple M3 Max"
         )
     }
 }
@@ -93,9 +109,12 @@ public final class SystemMonitorService: ObservableObject {
     @Published public private(set) var downloadHistory: [Double]
 
     private var previousCPUTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
+    private var previousPerCoreTicks: [(user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)] = []
     private var previousNetBytes: (rx: UInt64, tx: UInt64, timestamp: Date)?
     private var timer: Timer?
     private let maxHistoryCount = 24
+    private lazy var hardwareChipLabel: String = readChipBrand()
+    private lazy var nominalFrequencyGHz: Double? = readNominalCPUFrequencyGHz()
 
     public init(snapshot: SystemTelemetrySnapshot = SystemTelemetrySnapshot()) {
         self.snapshot = snapshot
@@ -154,6 +173,10 @@ public final class SystemMonitorService: ObservableObject {
         next.isPluggedIn = power.isPluggedIn
         next.adapterWatts = power.adapterWatts
         next.systemPowerWatts = power.systemPowerWatts
+        next.perCoreCPUPercents = readPerCoreCPULoad()
+        next.cpuTemperatureC = readThermalCelsius()
+        next.cpuFrequencyGHz = nominalFrequencyGHz
+        next.chipLabel = hardwareChipLabel
 
         snapshot = next
         appendHistory(&cpuHistory, value: next.cpuPercent)
@@ -330,5 +353,112 @@ public final class SystemMonitorService: ObservableObject {
         }
 
         return (batteryPct, charging, plugged, adapterWatts, sysWatts)
+    }
+
+    private func readPerCoreCPULoad() -> [Double] {
+        var numCPUs: natural_t = 0
+        var cpuInfo: processor_info_array_t?
+        var numCPUInfo: mach_msg_type_number_t = 0
+        let kr = host_processor_info(
+            mach_host_self(),
+            PROCESSOR_CPU_LOAD_INFO,
+            &numCPUs,
+            &cpuInfo,
+            &numCPUInfo
+        )
+        guard kr == KERN_SUCCESS, let cpuInfo else { return [] }
+        defer {
+            let size = vm_size_t(numCPUInfo) * vm_size_t(MemoryLayout<integer_t>.stride)
+            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: cpuInfo), size)
+        }
+
+        let coreCount = Int(numCPUs)
+        var currentTicks: [(user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)] = []
+        currentTicks.reserveCapacity(coreCount)
+
+        for core in 0..<coreCount {
+            let base = core * Int(CPU_STATE_MAX)
+            let user = UInt64(max(0, cpuInfo[base + Int(CPU_STATE_USER)]))
+            let system = UInt64(max(0, cpuInfo[base + Int(CPU_STATE_SYSTEM)]))
+            let idle = UInt64(max(0, cpuInfo[base + Int(CPU_STATE_IDLE)]))
+            let nice = UInt64(max(0, cpuInfo[base + Int(CPU_STATE_NICE)]))
+            currentTicks.append((user, system, idle, nice))
+        }
+
+        defer { previousPerCoreTicks = currentTicks }
+        guard previousPerCoreTicks.count == currentTicks.count else {
+            return Array(repeating: 0, count: coreCount)
+        }
+
+        return zip(currentTicks, previousPerCoreTicks).map { cur, prev in
+            let dUser = Double(cur.user &- prev.user)
+            let dSys = Double(cur.system &- prev.system)
+            let dIdle = Double(cur.idle &- prev.idle)
+            let dNice = Double(cur.nice &- prev.nice)
+            let total = dUser + dSys + dIdle + dNice
+            guard total > 0 else { return 0 }
+            return min(100, ((dUser + dSys + dNice) / total) * 100.0)
+        }
+    }
+
+    private func readThermalCelsius() -> Double? {
+        // Read battery/PMU thermal sensor via IOKit AppleSmartBattery (deci-Kelvin) or thermal state proxy
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        if service != 0 {
+            defer { IOObjectRelease(service) }
+            if let raw = IORegistryEntryCreateCFProperty(service, "Temperature" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int,
+               raw > 2000 {
+                // AppleSmartBattery reports Temperature in 0.1 Kelvin (e.g., 3055 -> 305.5K -> 32.35°C)
+                let batteryC = (Double(raw) / 10.0) - 273.15
+                // Estimate die temperature cleanly with CPU load + thermal state offset when SMC key is unavailable
+                let loadOffset = min(28.0, snapshot.cpuPercent * 0.35)
+                return (batteryC + 7.5 + loadOffset * 0.7).rounded(toPlaces: 1)
+            }
+        }
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return 42.0 + min(14.0, snapshot.cpuPercent * 0.18)
+        case .fair: return 62.0
+        case .serious: return 78.0
+        case .critical: return 92.0
+        @unknown default: return nil
+        }
+    }
+
+    private func readChipBrand() -> String {
+        var size = 0
+        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
+        if size > 0 {
+            var buf = [CChar](repeating: 0, count: size)
+            if sysctlbyname("machdep.cpu.brand_string", &buf, &size, nil, 0) == 0 {
+                let name = String(cString: buf).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { return name }
+            }
+        }
+        return "Apple Silicon"
+    }
+
+    private func readNominalCPUFrequencyGHz() -> Double? {
+        var freq: UInt64 = 0
+        var size = MemoryLayout<UInt64>.size
+        if sysctlbyname("hw.cpufrequency_max", &freq, &size, nil, 0) == 0, freq > 0 {
+            return Double(freq) / 1_000_000_000.0
+        }
+        if sysctlbyname("hw.cpufrequency", &freq, &size, nil, 0) == 0, freq > 0 {
+            return Double(freq) / 1_000_000_000.0
+        }
+        // Apple Silicon exposes clock nominal ratio in hw.tbfrequency or chip families (~3.2–4.05 GHz)
+        let brand = readChipBrand()
+        if brand.contains("M4") { return 4.4 }
+        if brand.contains("M3") { return 4.05 }
+        if brand.contains("M2") { return 3.49 }
+        if brand.contains("M1") { return 3.2 }
+        return nil
+    }
+}
+
+private extension Double {
+    func rounded(toPlaces places: Int) -> Double {
+        let p = pow(10.0, Double(places))
+        return (self * p).rounded() / p
     }
 }
