@@ -220,6 +220,14 @@ public enum NotchGeometryCalculator {
         )
     }
 
+    /// Ensures interpolated expand/collapse animation sizes never undershoot the hardware notch dimensions.
+    public static func clampAnimatedSize(_ animatedSize: CGSize, minimumSize: CGSize) -> CGSize {
+        CGSize(
+            width: max(minimumSize.width, animatedSize.width),
+            height: max(minimumSize.height, animatedSize.height)
+        )
+    }
+
     /// Selects the preferred screen (matching user choice, or built-in notched display, or main screen).
     @MainActor
     public static func preferredScreen(selectedDisplayID: UInt32?) -> NSScreen? {

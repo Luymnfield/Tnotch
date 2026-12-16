@@ -31,6 +31,8 @@ public struct NotchRootView: View {
         let earRadius: CGFloat = metrics.isTopFlush ? (coordinator.isExpanded ? 16 : 10) : 0
         let bottomRadius: CGFloat = coordinator.isExpanded ? 26 : (metrics.isTopFlush ? 14 : 17)
 
+        let pureNotchBlack = Color(.displayP3, red: 0, green: 0, blue: 0, opacity: 1)
+
         ZStack(alignment: .top) {
             Color.clear
 
@@ -41,9 +43,9 @@ public struct NotchRootView: View {
                         bottomCornerRadius: bottomRadius,
                         isTopFlush: metrics.isTopFlush
                     )
-                    .fill(Color.black)
-                    .overlay(alignment: .top) {
-                        ambientHeaderGlow(width: activeWidth, height: activeHeight)
+                    .fill(pureNotchBlack)
+                    .overlay(alignment: .bottom) {
+                        ambientDragGlow(width: activeWidth, height: activeHeight)
                             .clipShape(
                                 NotchSilhouetteShape(
                                     topEarRadius: earRadius,
@@ -53,26 +55,12 @@ public struct NotchRootView: View {
                             )
                     }
                     .overlay {
-                        NotchSilhouetteShape(
-                            topEarRadius: earRadius,
-                            bottomCornerRadius: bottomRadius,
+                        borderStrokeOverlay(
+                            earRadius: earRadius,
+                            bottomRadius: bottomRadius,
                             isTopFlush: metrics.isTopFlush
                         )
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: borderColors,
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: coordinator.isDragTargeted ? 1.5 : 0.9
-                        )
                     }
-                    .shadow(
-                        color: .black.opacity(coordinator.isExpanded ? 0.62 : (metrics.isTopFlush ? 0.0 : 0.36)),
-                        radius: coordinator.isExpanded ? 26 : 10,
-                        x: 0,
-                        y: coordinator.isExpanded ? 14 : 4
-                    )
 
                     if coordinator.isExpanded {
                         ExpandedNotchContent(coordinator: coordinator)
@@ -81,7 +69,7 @@ public struct NotchRootView: View {
                             .padding(.bottom, 13)
                             .transition(
                                 .asymmetric(
-                                    insertion: .opacity.combined(with: .scale(scale: 0.965, anchor: .top)),
+                                    insertion: .opacity.combined(with: .scale(scale: 0.975, anchor: .top)),
                                     removal: .opacity
                                 )
                             )
@@ -91,7 +79,27 @@ public struct NotchRootView: View {
                             .transition(.opacity)
                     }
                 }
-                .frame(width: activeWidth, height: activeHeight, alignment: .top)
+                .modifier(
+                    ClampedNotchSizeModifier(
+                        width: activeWidth,
+                        height: activeHeight,
+                        minWidth: metrics.collapsedWidth,
+                        minHeight: metrics.collapsedHeight
+                    )
+                )
+                .clipShape(
+                    NotchSilhouetteShape(
+                        topEarRadius: earRadius,
+                        bottomCornerRadius: bottomRadius,
+                        isTopFlush: metrics.isTopFlush
+                    )
+                )
+                .shadow(
+                    color: .black.opacity(coordinator.isExpanded ? 0.60 : (metrics.isTopFlush ? 0.0 : 0.36)),
+                    radius: coordinator.isExpanded ? 24 : 10,
+                    x: 0,
+                    y: coordinator.isExpanded ? 12 : 4
+                )
                 .contentShape(
                     NotchSilhouetteShape(
                         topEarRadius: earRadius,
@@ -136,56 +144,58 @@ public struct NotchRootView: View {
         .animation(.spring(response: 0.26, dampingFraction: 0.82), value: hudService.activeHUD)
     }
 
-    private var borderColors: [Color] {
+    @ViewBuilder
+    private func borderStrokeOverlay(earRadius: CGFloat, bottomRadius: CGFloat, isTopFlush: Bool) -> some View {
+        let shape = NotchSilhouetteShape(
+            topEarRadius: earRadius,
+            bottomCornerRadius: bottomRadius,
+            isTopFlush: isTopFlush
+        )
         if coordinator.isDragTargeted {
-            return [Color(red: 0.56, green: 0.74, blue: 0.86).opacity(0.75), Color.white.opacity(0.22)]
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color(red: 0.56, green: 0.74, blue: 0.86).opacity(0.65), Color.white.opacity(0.18)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 1.4
+            )
+        } else if coordinator.isExpanded {
+            // Keep the top edge 100% pure black so the hardware notch seam stays completely invisible.
+            shape.strokeBorder(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .clear, location: isTopFlush ? 0.16 : 0.0),
+                        .init(color: Color.white.opacity(0.085), location: 0.52),
+                        .init(color: Color.white.opacity(0.045), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 0.8
+            )
+        } else if !isTopFlush {
+            // Non-notched floating external pill keeps a subtle rim.
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.08), Color.white.opacity(0.03)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 0.75
+            )
         }
-        if coordinator.isExpanded {
-            return [Color.white.opacity(0.14), Color.white.opacity(0.04)]
-        }
-        return [Color.white.opacity(0.09), Color.white.opacity(0.025)]
     }
 
     @ViewBuilder
-    private func ambientHeaderGlow(width: CGFloat, height: CGFloat) -> some View {
+    private func ambientDragGlow(width: CGFloat, height: CGFloat) -> some View {
         if coordinator.isDragTargeted {
             RadialGradient(
                 colors: [Color(red: 0.56, green: 0.74, blue: 0.86).opacity(0.14), .clear],
                 center: .bottom,
                 startRadius: 10,
-                endRadius: width * 0.62
-            )
-            .frame(width: width, height: height)
-        } else if coordinator.isExpanded && coordinator.activeTab == .terminal {
-            RadialGradient(
-                colors: [Color(red: 0.52, green: 0.78, blue: 0.68).opacity(0.06), .clear],
-                center: .top,
-                startRadius: 10,
-                endRadius: width * 0.68
-            )
-            .frame(width: width, height: height)
-        } else if coordinator.isExpanded && mediaController.state.isPlaying {
-            RadialGradient(
-                colors: [Color(red: 0.48, green: 0.58, blue: 0.82).opacity(0.09), .clear],
-                center: .topLeading,
-                startRadius: 8,
-                endRadius: width * 0.68
-            )
-            .frame(width: width, height: height)
-        } else if coordinator.isExpanded && utilities.isKeepAwakeActive {
-            RadialGradient(
-                colors: [Color(red: 0.84, green: 0.68, blue: 0.44).opacity(0.06), .clear],
-                center: .topTrailing,
-                startRadius: 8,
-                endRadius: width * 0.52
-            )
-            .frame(width: width, height: height)
-        } else if coordinator.isExpanded {
-            RadialGradient(
-                colors: [Color.white.opacity(0.035), .clear],
-                center: .top,
-                startRadius: 4,
-                endRadius: width * 0.56
+                endRadius: width * 0.58
             )
             .frame(width: width, height: height)
         }
@@ -744,5 +754,34 @@ struct MiniEqualizerBars: View {
             }
         }
         .frame(height: 15)
+    }
+}
+
+/// Floors animated notch dimensions at the hardware-matched collapsed dimensions so rapid
+/// reversals or spring physics can never dip smaller than the physical Mac notch.
+private struct ClampedNotchSizeModifier: Animatable, ViewModifier {
+    var width: CGFloat
+    var height: CGFloat
+    let minWidth: CGFloat
+    let minHeight: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(width, height) }
+        set {
+            width = newValue.first
+            height = newValue.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let clamped = NotchGeometryCalculator.clampAnimatedSize(
+            CGSize(width: width, height: height),
+            minimumSize: CGSize(width: minWidth, height: minHeight)
+        )
+        return content.frame(
+            width: clamped.width,
+            height: clamped.height,
+            alignment: .top
+        )
     }
 }

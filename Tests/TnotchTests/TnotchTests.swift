@@ -153,6 +153,17 @@ final class NotchGeometryTests: XCTestCase {
         XCTAssertGreaterThan(balancedWidth, compactWidth)
         XCTAssertGreaterThan(extendedWidth, balancedWidth)
     }
+
+    func testCollapseAnimatedSizeClampNeverUndershootsHardwareNotch() {
+        let minimum = CGSize(width: 553, height: 32)
+        let undershot = CGSize(width: 540, height: 24)
+        let clamped = NotchGeometryCalculator.clampAnimatedSize(undershot, minimumSize: minimum)
+        XCTAssertEqual(clamped.width, 553)
+        XCTAssertEqual(clamped.height, 32)
+
+        let normal = CGSize(width: 640, height: 140)
+        XCTAssertEqual(NotchGeometryCalculator.clampAnimatedSize(normal, minimumSize: minimum), normal)
+    }
 }
 
 final class TelemetryFormatterTests: XCTestCase {

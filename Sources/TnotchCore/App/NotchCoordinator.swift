@@ -311,11 +311,25 @@ public final class NotchCoordinator: ObservableObject {
     }
 
     public var notchAnimation: Animation {
+        isExpanded ? expandAnimation : collapseAnimation
+    }
+
+    /// Smooth, natural expand spring with restrained bounce.
+    public var expandAnimation: Animation {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             return .easeOut(duration: 0.16)
         }
         let speed = max(0.6, settings.animationSpeed)
-        return .interpolatingSpring(mass: 0.92, stiffness: 320 * speed * speed, damping: 27.5 * speed)
+        return .spring(response: 0.30 / speed, dampingFraction: 0.88, blendDuration: 0.04)
+    }
+
+    /// Critically damped collapse animation (dampingFraction = 1.0) so collapsing never overshoots below the hardware notch.
+    public var collapseAnimation: Animation {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            return .easeOut(duration: 0.15)
+        }
+        let speed = max(0.6, settings.animationSpeed)
+        return .spring(response: 0.24 / speed, dampingFraction: 1.0, blendDuration: 0.02)
     }
 
     public var tabSwitchAnimation: Animation {
