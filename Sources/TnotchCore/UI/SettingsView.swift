@@ -164,6 +164,13 @@ public struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
+                    Picker("Collapsed wing width", selection: $settings.collapsedWingSize) {
+                        ForEach(NotchCollapsedWingSize.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
                     Divider()
 
                     HStack {

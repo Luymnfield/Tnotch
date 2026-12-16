@@ -51,14 +51,26 @@ public struct DisplayGeometryInput: Sendable, Equatable {
         return left.width > 0 && right.width > 0 && gap > 40 && gap < screenFrame.width * 0.5
     }
 
-    /// Physical camera housing width on notched displays, or a compact pill core width on non-notched displays.
+    /// Physical camera housing width on notched displays, or `0` on non-notched displays.
     public var hardwareNotchWidth: CGFloat {
         guard hasHardwareNotch,
               let left = auxiliaryTopLeftArea,
               let right = auxiliaryTopRightArea else {
             return 0
         }
-        return max(120, screenFrame.width - left.width - right.width)
+        let edgeGap = right.minX - left.maxX
+        let areaGap = screenFrame.width - left.width - right.width
+        return max(100, max(edgeGap, areaGap))
+    }
+
+    /// Exact horizontal center of the physical camera housing in global screen coordinates.
+    public var hardwareNotchCenterX: CGFloat {
+        guard hasHardwareNotch,
+              let left = auxiliaryTopLeftArea,
+              let right = auxiliaryTopRightArea else {
+            return screenFrame.midX
+        }
+        return (left.maxX + right.minX) * 0.5
     }
 
     /// Menu bar / hardware notch height derived from auxiliary areas or visibleFrame delta.
@@ -67,12 +79,12 @@ public struct DisplayGeometryInput: Sendable, Equatable {
            let left = auxiliaryTopLeftArea,
            let right = auxiliaryTopRightArea {
             let auxHeight = max(left.height, right.height)
-            if auxHeight > 20 {
+            if auxHeight > 18 {
                 return auxHeight
             }
         }
         let menuDelta = screenFrame.maxY - visibleFrame.maxY
-        return menuDelta > 20 ? menuDelta : 34
+        return menuDelta > 18 ? menuDelta : 34
     }
 }
 
@@ -88,6 +100,7 @@ public struct NotchMetrics: Sendable, Equatable {
     public let collapsedHeight: CGFloat
     public let leftWingWidth: CGFloat
     public let rightWingWidth: CGFloat
+    public let wingHorizontalInset: CGFloat
     public let topMargin: CGFloat
     public let collapsedFrame: CGRect
     public let expandedFrame: CGRect
@@ -107,13 +120,13 @@ public struct NotchMetrics: Sendable, Equatable {
 }
 
 public enum NotchGeometryCalculator {
-    public static let defaultExpandedSize = CGSize(width: 632, height: 222)
+    public static let defaultExpandedSize = CGSize(width: 724, height: 274)
 
     public static func calculate(
         for display: DisplayGeometryInput,
         style: NotchLayoutStyle = .standard,
-        leftWingContentWidth: CGFloat = 112,
-        rightWingContentWidth: CGFloat = 112,
+        leftWingContentWidth: CGFloat = 166,
+        rightWingContentWidth: CGFloat = 166,
         externalTopMargin: CGFloat = 6,
         expandedSize: CGSize = defaultExpandedSize
     ) -> NotchMetrics {
@@ -123,7 +136,7 @@ public enum NotchGeometryCalculator {
 
         let baseHeight: CGFloat
         if hasNotch {
-            baseHeight = max(32, min(42, display.hardwareNotchHeight))
+            baseHeight = max(22, min(48, display.hardwareNotchHeight))
         } else {
             baseHeight = style == .minimalistic ? 30 : 34
         }
@@ -132,27 +145,31 @@ public enum NotchGeometryCalculator {
         if hasNotch {
             coreWidth = display.hardwareNotchWidth
         } else {
-            coreWidth = style == .minimalistic ? 92 : 112
+            coreWidth = style == .minimalistic ? 86 : 104
         }
 
         let maxAllowedWing: CGFloat
         if hasNotch,
            let leftAux = display.auxiliaryTopLeftArea,
            let rightAux = display.auxiliaryTopRightArea {
-            let safeAux = min(leftAux.width, rightAux.width) - 24
-            maxAllowedWing = max(56, min(180, safeAux))
+            let safeAux = max(0, min(leftAux.width, rightAux.width) - 28)
+            maxAllowedWing = max(56, min(280, safeAux * 0.44))
         } else {
-            maxAllowedWing = max(56, min(180, (display.screenFrame.width - coreWidth) * 0.25))
+            maxAllowedWing = max(56, min(280, (display.screenFrame.width - coreWidth) * 0.24))
         }
 
-        let minWing: CGFloat = style == .minimalistic ? 44 : 68
+        let minWing: CGFloat = style == .minimalistic ? 48 : 76
         let clampedLeft = max(minWing, min(maxAllowedWing, leftWingContentWidth))
         let clampedRight = max(minWing, min(maxAllowedWing, rightWingContentWidth))
+        // Keep wings symmetric so the hardware camera spacer stays centered on `hardwareNotchCenterX`.
+        let finalLeft = hasNotch ? max(clampedLeft, clampedRight) : clampedLeft
+        let finalRight = hasNotch ? max(clampedLeft, clampedRight) : clampedRight
 
-        let earPadding: CGFloat = isTopFlush ? 24 : 8
-        let collapsedWidth = coreWidth + clampedLeft + clampedRight + earPadding
+        let wingHorizontalInset: CGFloat = isTopFlush ? 16 : 10
+        let earPadding = wingHorizontalInset * 2
+        let collapsedWidth = coreWidth + finalLeft + finalRight + earPadding
 
-        let centerX = display.screenFrame.midX
+        let centerX = display.hardwareNotchCenterX
         let collapsedX = (centerX - collapsedWidth / 2.0).rounded()
         let collapsedY = (display.screenFrame.maxY - topMargin - baseHeight).rounded()
         let collapsedFrame = CGRect(
@@ -163,7 +180,8 @@ public enum NotchGeometryCalculator {
         )
 
         let maxExpandedWidth = max(360, display.screenFrame.width - 32)
-        let expW = min(expandedSize.width, maxExpandedWidth)
+        let notchAwareTargetWidth = hasNotch ? max(expandedSize.width, coreWidth + 500) : expandedSize.width
+        let expW = min(notchAwareTargetWidth, maxExpandedWidth)
         let expH = max(180, min(expandedSize.height, display.screenFrame.height - 80))
 
         let expX = (centerX - expW / 2.0).rounded()
@@ -192,8 +210,9 @@ public enum NotchGeometryCalculator {
             isTopFlush: isTopFlush,
             cameraCoreWidth: coreWidth,
             collapsedHeight: baseHeight,
-            leftWingWidth: clampedLeft,
-            rightWingWidth: clampedRight,
+            leftWingWidth: finalLeft,
+            rightWingWidth: finalRight,
+            wingHorizontalInset: wingHorizontalInset,
             topMargin: topMargin,
             collapsedFrame: collapsedFrame,
             expandedFrame: expandedFrame,

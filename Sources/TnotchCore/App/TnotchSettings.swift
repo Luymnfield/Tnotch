@@ -76,10 +76,34 @@ public enum NotchWingMode: String, CaseIterable, Codable, Identifiable, Sendable
 
     public var subtitle: String {
         switch self {
-        case .smart: return "Adapts between music, timer, and live stats"
-        case .telemetry: return "CPU, memory, and network rate in wings"
-        case .aiFocus: return "Active AI provider tokens & 5h window"
+        case .smart: return "Adapts between music, timer, battery, weather, and live stats"
+        case .telemetry: return "CPU, memory, battery, network rates, and free disk in wings"
+        case .aiFocus: return "Active AI provider, today total, 5h window, and reset countdown"
         case .minimal: return "Quiet status dot unless media or timer runs"
+        }
+    }
+}
+
+public enum NotchCollapsedWingSize: String, CaseIterable, Codable, Identifiable, Sendable {
+    case compact
+    case balanced
+    case extended
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .compact: return "Compact"
+        case .balanced: return "Wide"
+        case .extended: return "Extra Wide"
+        }
+    }
+
+    public var extraPerWing: CGFloat {
+        switch self {
+        case .compact: return 0
+        case .balanced: return 46
+        case .extended: return 82
         }
     }
 }
@@ -123,6 +147,9 @@ public final class TnotchSettings: ObservableObject {
     }
     @Published public var wingMode: NotchWingMode {
         didSet { defaults.set(wingMode.rawValue, forKey: Keys.wingMode) }
+    }
+    @Published public var collapsedWingSize: NotchCollapsedWingSize {
+        didSet { defaults.set(collapsedWingSize.rawValue, forKey: Keys.collapsedWingSize) }
     }
     @Published public var externalIslandTopMargin: Double {
         didSet { defaults.set(externalIslandTopMargin, forKey: Keys.externalIslandTopMargin) }
@@ -209,6 +236,7 @@ public final class TnotchSettings: ObservableObject {
         static let hoverCloseDelay = "tnotch.hoverCloseDelay"
         static let layoutStyle = "tnotch.layoutStyle"
         static let wingMode = "tnotch.wingMode"
+        static let collapsedWingSize = "tnotch.collapsedWingSize"
         static let externalIslandTopMargin = "tnotch.externalIslandTopMargin"
         static let animationSpeed = "tnotch.animationSpeed"
         static let selectedDisplayID = "tnotch.selectedDisplayID"
@@ -249,6 +277,9 @@ public final class TnotchSettings: ObservableObject {
 
         self.wingMode = defaults.string(forKey: Keys.wingMode)
             .flatMap(NotchWingMode.init(rawValue:)) ?? .smart
+
+        self.collapsedWingSize = defaults.string(forKey: Keys.collapsedWingSize)
+            .flatMap(NotchCollapsedWingSize.init(rawValue:)) ?? .balanced
 
         let margin = defaults.object(forKey: Keys.externalIslandTopMargin) as? Double ?? 6.0
         self.externalIslandTopMargin = max(0, min(12, margin))

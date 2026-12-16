@@ -109,6 +109,7 @@ public final class NotchCoordinator: ObservableObject {
         self.lockScreenManager.attach(coordinator: self)
         self.rpcServer.attach(coordinator: self)
         syncMediaAndServicePreferences()
+        recomputeGeometry()
         bindChanges()
     }
 
@@ -326,25 +327,28 @@ public final class NotchCoordinator: ObservableObject {
     }
 
     private func computeDesiredWingWidths() -> (left: CGFloat, right: CGFloat) {
+        let extra = settings.collapsedWingSize.extraPerWing
+
         if hudService.activeHUD != nil && settings.enableSystemHUDs {
-            return (126, 126)
+            let hudWidth = 132 + (extra * 0.45)
+            return (hudWidth, hudWidth)
         }
         if settings.layoutStyle == .minimalistic || settings.wingMode == .minimal {
-            let left: CGFloat = mediaController.state.hasTrack ? 76 : 48
-            let right: CGFloat = (utilities.activeWingCountdown != nil || hudService.isScreenRecording) ? 78 : 48
+            let left: CGFloat = mediaController.state.hasTrack ? (86 + extra * 0.3) : 56
+            let right: CGFloat = (utilities.activeWingCountdown != nil || hudService.isScreenRecording) ? (88 + extra * 0.3) : 56
             return (left, right)
         }
         switch settings.wingMode {
         case .smart:
-            let left: CGFloat = mediaController.state.hasTrack ? 116 : 98
-            let right: CGFloat = (utilities.activeWingCountdown != nil || hudService.isScreenRecording) ? 108 : 112
-            return (left, right)
+            let leftBase: CGFloat = mediaController.state.hasTrack ? 128 : 122
+            let rightBase: CGFloat = (utilities.activeWingCountdown != nil || hudService.isScreenRecording) ? 120 : 126
+            return (leftBase + extra, rightBase + extra)
         case .telemetry:
-            return (116, 118)
+            return (124 + extra, 126 + extra)
         case .aiFocus:
-            return (112, 116)
+            return (120 + extra, 124 + extra)
         case .minimal:
-            return (54, 54)
+            return (56, 56)
         }
     }
 

@@ -99,12 +99,18 @@ public enum CalendarGridBuilder {
         let daysInMonth = cal.range(of: .day, in: .month, for: firstDay)?.count ?? 30
         let totalCells = (leadingOffset + daysInMonth > 35) ? 42 : 35
 
+        let normalizedEvents = Set(eventDates.compactMap { dc -> DateComponents? in
+            guard let y = dc.year, let m = dc.month, let d = dc.day else { return nil }
+            return DateComponents(year: y, month: m, day: d)
+        })
+
         for offset in 0..<totalCells {
             guard let dayDate = cal.date(byAdding: .day, value: offset, to: gridStart) else { continue }
             let comps = cal.dateComponents([.year, .month, .day], from: dayDate)
             let isCurrent = comps.month == refMonth
             let isToday = (comps.year == todayComps.year && comps.month == todayComps.month && comps.day == todayComps.day)
-            let hasEvent = eventDates.contains(comps)
+            let key = DateComponents(year: comps.year, month: comps.month, day: comps.day)
+            let hasEvent = normalizedEvents.contains(key)
             days.append(
                 CalendarMonthDay(
                     date: dayDate,

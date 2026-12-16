@@ -88,6 +88,71 @@ final class NotchGeometryTests: XCTestCase {
 
         XCTAssertLessThanOrEqual(metrics.expandedWidth, 520 - 32)
     }
+
+    func testAutoAdaptsToMultipleMacBookNotchSizesAndScaledResolutions() {
+        // 16" MBP scaled (185 x 32)
+        let mbp16 = DisplayGeometryInput(
+            displayID: 10,
+            localizedName: "Built-in Retina Display",
+            screenFrame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1085),
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 1085, width: 771.5, height: 32),
+            auxiliaryTopRightArea: CGRect(x: 956.5, y: 1085, width: 771.5, height: 32)
+        )
+        let m16 = NotchGeometryCalculator.calculate(for: mbp16, leftWingContentWidth: 168, rightWingContentWidth: 172)
+        XCTAssertEqual(m16.cameraCoreWidth, 185, accuracy: 0.5)
+        XCTAssertEqual(m16.collapsedHeight, 32, accuracy: 0.5)
+        XCTAssertEqual(m16.leftWingWidth, m16.rightWingWidth, accuracy: 0.5)
+        XCTAssertEqual(m16.collapsedFrame.midX, 864, accuracy: 0.5)
+        XCTAssertGreaterThan(m16.collapsedWidth, 185 + 320)
+
+        // High-density "More Space" scaling where menu bar / notch height drops to 28pt
+        let mbpScaledDense = DisplayGeometryInput(
+            displayID: 11,
+            localizedName: "Built-in Retina Display",
+            screenFrame: CGRect(x: 0, y: 0, width: 2056, height: 1329),
+            visibleFrame: CGRect(x: 0, y: 0, width: 2056, height: 1301),
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 1301, width: 940, height: 28),
+            auxiliaryTopRightArea: CGRect(x: 1116, y: 1301, width: 940, height: 28)
+        )
+        let mDense = NotchGeometryCalculator.calculate(for: mbpScaledDense, leftWingContentWidth: 168, rightWingContentWidth: 168)
+        XCTAssertEqual(mDense.cameraCoreWidth, 176, accuracy: 0.5)
+        XCTAssertEqual(mDense.collapsedHeight, 28, accuracy: 0.5)
+
+        // Narrow scaled notched display clamps wings safely inside auxiliary areas
+        let narrowNotch = DisplayGeometryInput(
+            displayID: 12,
+            localizedName: "Scaled Narrow",
+            screenFrame: CGRect(x: 0, y: 0, width: 1024, height: 665),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1024, height: 631),
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 631, width: 412, height: 34),
+            auxiliaryTopRightArea: CGRect(x: 612, y: 631, width: 412, height: 34)
+        )
+        let mNarrow = NotchGeometryCalculator.calculate(for: narrowNotch, leftWingContentWidth: 260, rightWingContentWidth: 260)
+        XCTAssertLessThanOrEqual(mNarrow.leftWingWidth, 412 - 28)
+        XCTAssertLessThan(mNarrow.collapsedWidth, narrowNotch.screenFrame.width * 0.65)
+    }
+
+    @MainActor
+    func testCollapsedWingSizeDefaultsWideForExtraInfo() {
+        let suite = UserDefaults(suiteName: "com.toolula.tnotch.tests.wings.\(UUID().uuidString)")!
+        let settings = TnotchSettings(defaults: suite)
+        XCTAssertEqual(settings.collapsedWingSize, .balanced)
+
+        let balancedCoordinator = NotchCoordinator(settings: settings)
+        let balancedWidth = balancedCoordinator.metrics.collapsedWidth
+
+        settings.collapsedWingSize = .compact
+        balancedCoordinator.recomputeGeometry()
+        let compactWidth = balancedCoordinator.metrics.collapsedWidth
+
+        settings.collapsedWingSize = .extended
+        balancedCoordinator.recomputeGeometry()
+        let extendedWidth = balancedCoordinator.metrics.collapsedWidth
+
+        XCTAssertGreaterThan(balancedWidth, compactWidth)
+        XCTAssertGreaterThan(extendedWidth, balancedWidth)
+    }
 }
 
 final class TelemetryFormatterTests: XCTestCase {

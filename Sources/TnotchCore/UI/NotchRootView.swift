@@ -87,7 +87,7 @@ public struct NotchRootView: View {
                             )
                     } else {
                         CollapsedNotchContent(coordinator: coordinator)
-                            .padding(.horizontal, earRadius + 6)
+                            .padding(.horizontal, metrics.wingHorizontalInset)
                             .transition(.opacity)
                     }
                 }
@@ -203,6 +203,8 @@ struct CollapsedNotchContent: View {
     @ObservedObject private var mediaController: MediaController
     @ObservedObject private var hudService: SystemHUDService
     @ObservedObject private var utilities: UtilitiesManager
+    @ObservedObject private var weatherService: WeatherService
+    @ObservedObject private var calendarService: CalendarService
 
     init(coordinator: NotchCoordinator) {
         self.coordinator = coordinator
@@ -213,6 +215,8 @@ struct CollapsedNotchContent: View {
         self.mediaController = coordinator.mediaController
         self.hudService = coordinator.hudService
         self.utilities = coordinator.utilities
+        self.weatherService = coordinator.weatherService
+        self.calendarService = coordinator.calendarService
     }
 
     var body: some View {
@@ -268,6 +272,7 @@ struct CollapsedNotchContent: View {
                 }
                 .padding(.leading, 4)
             } else {
+                let wideEnough = coordinator.metrics.leftWingWidth >= 146
                 switch settings.wingMode {
                 case .smart:
                     if mediaController.state.hasTrack {
@@ -278,27 +283,56 @@ struct CollapsedNotchContent: View {
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.92))
                                     .lineLimit(1)
-                                Text(mediaController.state.artist)
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.white.opacity(0.52))
-                                    .lineLimit(1)
+                                HStack(spacing: 4) {
+                                    Text(mediaController.state.artist)
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.white.opacity(0.54))
+                                        .lineLimit(1)
+                                    if wideEnough && mediaController.state.durationSeconds > 0 {
+                                        Text("· \(TelemetryFormatter.formatCountdown(max(0, mediaController.state.durationSeconds - mediaController.state.elapsedSeconds)))")
+                                            .font(.system(size: 8.5, weight: .medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white.opacity(0.42))
+                                            .lineLimit(1)
+                                    }
+                                }
                             }
                         }
                         .padding(.leading, 2)
                     } else {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Image(systemName: "cpu")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                             Text(TelemetryFormatter.formatPercent(systemMonitor.snapshot.cpuPercent))
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .semibold))
                                 .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.90))
+                                .foregroundStyle(.white.opacity(0.92))
                             Text("MEM \(TelemetryFormatter.formatPercent(systemMonitor.snapshot.memoryPercent))")
                                 .font(.system(size: 9.5, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.52))
+                                .foregroundStyle(.white.opacity(0.54))
                                 .lineLimit(1)
+                            if wideEnough {
+                                if let bat = systemMonitor.snapshot.batteryPercent {
+                                    HStack(spacing: 2.5) {
+                                        Image(systemName: batterySymbol(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
+                                            .font(.system(size: 9.5, weight: .medium))
+                                            .foregroundStyle(batteryTint(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
+                                        Text("\(bat)%")
+                                            .font(.system(size: 9.5, weight: .medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white.opacity(0.72))
+                                    }
+                                    .lineLimit(1)
+                                } else if systemMonitor.snapshot.diskFreeBytes > 0 {
+                                    Text("· \(compactDiskFree(systemMonitor.snapshot.diskFreeBytes))")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.52))
+                                        .lineLimit(1)
+                                }
+                            }
                         }
                         .padding(.leading, 2)
                     }
@@ -308,15 +342,30 @@ struct CollapsedNotchContent: View {
                             .font(.system(size: 10))
                             .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                         Text(TelemetryFormatter.formatPercent(systemMonitor.snapshot.cpuPercent))
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.92))
                         Text("·")
                             .foregroundStyle(.white.opacity(0.32))
-                        Text(TelemetryFormatter.formatPercent(systemMonitor.snapshot.memoryPercent))
-                            .font(.system(size: 10.5, weight: .medium))
+                        Text("M \(TelemetryFormatter.formatPercent(systemMonitor.snapshot.memoryPercent))")
+                            .font(.system(size: 10, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(Color(red: 0.52, green: 0.78, blue: 0.68))
+                        if wideEnough {
+                            if let watts = systemMonitor.snapshot.systemPowerWatts, watts > 0.5 {
+                                Text("·")
+                                    .foregroundStyle(.white.opacity(0.28))
+                                Text(TelemetryFormatter.formatWatts(watts))
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
+                            } else if let bat = systemMonitor.snapshot.batteryPercent {
+                                Text("· \(bat)%")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.65))
+                            }
+                        }
                     }
                     .padding(.leading, 2)
                 case .aiFocus:
@@ -327,12 +376,18 @@ struct CollapsedNotchContent: View {
                             .foregroundStyle(Color(red: 0.66, green: 0.64, blue: 0.84))
                         Text(active?.provider.shortName ?? "AI")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .foregroundStyle(.white.opacity(0.92))
                             .lineLimit(1)
                         Text(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalTodayTokens))
                             .font(.system(size: 10.5, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.60))
+                            .foregroundStyle(.white.opacity(0.68))
+                        if wideEnough {
+                            Text("today")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.white.opacity(0.42))
+                                .lineLimit(1)
+                        }
                     }
                     .padding(.leading, 2)
                 case .minimal:
@@ -384,15 +439,31 @@ struct CollapsedNotchContent: View {
             }
             .padding(.trailing, 4)
         } else if let countdown = utilities.activeWingCountdown {
-            HStack(spacing: 5) {
-                Image(systemName: countdown.isRunning ? (countdown.fromClockApp ? "clock.fill" : "timer") : "pause.fill")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
-                Text(TelemetryFormatter.formatCountdown(countdown.seconds))
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Color(red: 0.86, green: 0.73, blue: 0.52))
-                    .lineLimit(1)
+            let wideRight = coordinator.metrics.rightWingWidth >= 146
+            HStack(spacing: 6) {
+                if wideRight, mediaController.state.hasTrack {
+                    MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: Color(red: 0.52, green: 0.78, blue: 0.68), animate: !coordinator.isDemoMode)
+                } else if wideRight, let weather = weatherService.snapshot {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: weather.symbolName)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.white.opacity(0.56))
+                        Text(weather.formattedTemp(weather.currentTempC, useFahrenheit: settings.useFahrenheit))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: countdown.isRunning ? (countdown.fromClockApp ? "clock.fill" : "timer") : "pause.fill")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
+                    Text(TelemetryFormatter.formatCountdown(countdown.seconds))
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color(red: 0.86, green: 0.73, blue: 0.52))
+                        .lineLimit(1)
+                }
             }
             .padding(.trailing, 4)
         } else {
@@ -416,39 +487,98 @@ struct CollapsedNotchContent: View {
                 }
                 .padding(.trailing, 4)
             } else {
+                let wideRight = coordinator.metrics.rightWingWidth >= 146
                 switch settings.wingMode {
                 case .smart:
                     if mediaController.state.hasTrack {
-                        HStack(spacing: 7) {
+                        HStack(spacing: 6) {
+                            if wideRight, let weather = weatherService.snapshot {
+                                HStack(spacing: 2.5) {
+                                    Image(systemName: weather.symbolName)
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.white.opacity(0.60))
+                                    Text(weather.formattedTemp(weather.currentTempC, useFahrenheit: settings.useFahrenheit))
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.62))
+                                }
+                            }
                             if let reset = aiMonitor.snapshot.nextResetCountdown {
                                 Text(TelemetryFormatter.formatCountdown(reset))
                                     .font(.system(size: 9.5, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(.white.opacity(0.52))
+                                    .lineLimit(1)
+                            } else if wideRight, aiMonitor.snapshot.totalFiveHourTokens > 0 {
+                                Text(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color(red: 0.66, green: 0.64, blue: 0.84))
+                                    .lineLimit(1)
                             }
                             MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: Color(red: 0.52, green: 0.78, blue: 0.68), animate: !coordinator.isDemoMode)
                         }
                         .padding(.trailing, 4)
+                    } else if wideRight, let imminent = imminentCalendarEvent() {
+                        HStack(spacing: 5) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
+                            Text(imminent.startTimeString)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.86))
+                            Text(imminent.title)
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.62))
+                                .lineLimit(1)
+                        }
+                        .padding(.trailing, 4)
                     } else {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Image(systemName: "arrow.down")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                             Text(TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.downloadBytesPerSec))
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(.white.opacity(0.88))
+                                .lineLimit(1)
                             if aiMonitor.snapshot.totalFiveHourTokens > 0 {
-                                Text("· \(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))")
+                                Text("·")
+                                    .foregroundStyle(.white.opacity(0.32))
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 8.5))
+                                    .foregroundStyle(Color(red: 0.66, green: 0.64, blue: 0.84))
+                                Text(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))
                                     .font(.system(size: 10, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(Color(red: 0.66, green: 0.64, blue: 0.84))
+                                    .lineLimit(1)
+                            }
+                            if wideRight, let weather = weatherService.snapshot {
+                                Text("·")
+                                    .foregroundStyle(.white.opacity(0.32))
+                                Image(systemName: weather.symbolName)
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.white.opacity(0.68))
+                                Text(weather.formattedTemp(weather.currentTempC, useFahrenheit: settings.useFahrenheit))
+                                    .font(.system(size: 10, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.76))
+                                    .lineLimit(1)
+                            } else if wideRight, systemMonitor.snapshot.diskFreeBytes > 0 {
+                                Text("· \(compactDiskFree(systemMonitor.snapshot.diskFreeBytes))")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.54))
+                                    .lineLimit(1)
                             }
                         }
                         .padding(.trailing, 4)
                     }
                 case .telemetry:
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Text("↓\(TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.downloadBytesPerSec))")
                             .font(.system(size: 10, weight: .semibold))
                             .monospacedDigit()
@@ -456,7 +586,14 @@ struct CollapsedNotchContent: View {
                         Text("↑\(TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.uploadBytesPerSec))")
                             .font(.system(size: 10, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.58))
+                            .foregroundStyle(.white.opacity(0.60))
+                        if wideRight, systemMonitor.snapshot.diskFreeBytes > 0 {
+                            Text("· \(compactDiskFree(systemMonitor.snapshot.diskFreeBytes))")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.50))
+                                .lineLimit(1)
+                        }
                     }
                     .padding(.trailing, 4)
                 case .aiFocus:
@@ -464,12 +601,21 @@ struct CollapsedNotchContent: View {
                         Text("5h \(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))")
                             .font(.system(size: 10, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.86))
+                            .foregroundStyle(.white.opacity(0.88))
                         if let reset = aiMonitor.snapshot.nextResetCountdown {
+                            Text("·")
+                                .foregroundStyle(.white.opacity(0.32))
                             Text(TelemetryFormatter.formatCountdown(reset))
                                 .font(.system(size: 9.5, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
+                        }
+                        if wideRight && coordinator.metrics.rightWingWidth >= 190,
+                           let weather = weatherService.snapshot {
+                            Text("· \(weather.formattedTemp(weather.currentTempC, useFahrenheit: settings.useFahrenheit))")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.56))
                         }
                     }
                     .padding(.trailing, 4)
@@ -497,6 +643,39 @@ struct CollapsedNotchContent: View {
         if mediaController.state.isPlaying { return Color(red: 0.52, green: 0.78, blue: 0.68) }
         if utilities.isKeepAwakeActive { return Color(red: 0.82, green: 0.74, blue: 0.52) }
         return .white.opacity(0.42)
+    }
+
+    private func batterySymbol(percent: Int, isCharging: Bool) -> String {
+        if isCharging { return "battery.100percent.bolt" }
+        switch percent {
+        case 85...: return "battery.100percent"
+        case 60..<85: return "battery.75percent"
+        case 35..<60: return "battery.50percent"
+        case 15..<35: return "battery.25percent"
+        default: return "battery.0percent"
+        }
+    }
+
+    private func batteryTint(percent: Int, isCharging: Bool) -> Color {
+        if isCharging { return Color(red: 0.52, green: 0.78, blue: 0.68) }
+        if percent <= 20 { return Color(red: 0.84, green: 0.52, blue: 0.48) }
+        return .white.opacity(0.72)
+    }
+
+    private func compactDiskFree(_ bytes: UInt64) -> String {
+        let gb = Double(bytes) / 1_000_000_000
+        if gb >= 1000 {
+            return String(format: "%.1fT", gb / 1000.0)
+        }
+        return "\(Int(gb.rounded()))G"
+    }
+
+    private func imminentCalendarEvent() -> (title: String, startTimeString: String)? {
+        guard let event = calendarService.nextUpcomingEvent, !event.isAllDay else { return nil }
+        let delta = event.startDate.timeIntervalSinceNow
+        guard delta <= 1800 && event.endDate > Date() else { return nil }
+        let label = event.isOngoing(at: Date()) ? "Now" : event.startDate.formatted(date: .omitted, time: .shortened)
+        return (event.title, label)
     }
 }
 
