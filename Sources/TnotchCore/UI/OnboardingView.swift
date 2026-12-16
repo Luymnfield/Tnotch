@@ -28,18 +28,10 @@ public struct OnboardingView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 if let url = URL(string: "https://toolula.com/") {
-                    Link(destination: url) {
-                        HStack(spacing: 4) {
-                            Text("toolula.com")
-                                .fontWeight(.medium)
-                            Text("·")
-                                .foregroundStyle(.tertiary)
-                            Text("https://toolula.com/")
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
-                    }
-                    .padding(.top, 2)
+                    Link("toolula.com", destination: url)
+                        .font(.callout.weight(.medium))
+                        .focusEffectDisabled()
+                        .padding(.top, 2)
                 }
             }
 
@@ -64,11 +56,6 @@ public struct OnboardingView: View {
             }
 
             HStack {
-                if let url = URL(string: "https://toolula.com/") {
-                    Link("toolula.com", destination: url)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 Spacer()
                 Button("Start Using Tnotch") {
                     settings.hasCompletedOnboarding = true
