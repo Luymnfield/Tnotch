@@ -2,7 +2,16 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Glass & Motion Primitives
+// MARK: - Restrained Palette & Glass Primitives
+
+private enum TnotchPalette {
+    static let ice = Color(red: 0.56, green: 0.74, blue: 0.86)
+    static let sage = Color(red: 0.52, green: 0.78, blue: 0.68)
+    static let lavender = Color(red: 0.66, green: 0.64, blue: 0.84)
+    static let slateBlue = Color(red: 0.48, green: 0.58, blue: 0.82)
+    static let amber = Color(red: 0.84, green: 0.68, blue: 0.44)
+    static let rose = Color(red: 0.82, green: 0.46, blue: 0.46)
+}
 
 struct NotchGlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 14
@@ -15,8 +24,8 @@ struct NotchGlassCardModifier: ViewModifier {
                     .fill(
                         LinearGradient(
                             colors: [
-                                (accent ?? Color.white).opacity(accent == nil ? 0.092 : 0.11),
-                                Color.white.opacity(0.036)
+                                (accent ?? Color.white).opacity(accent == nil ? 0.068 : 0.062),
+                                Color.white.opacity(0.026)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -27,8 +36,8 @@ struct NotchGlassCardModifier: ViewModifier {
                             .strokeBorder(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(0.17),
-                                        Color.white.opacity(0.045)
+                                        Color.white.opacity(0.13),
+                                        Color.white.opacity(0.038)
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
@@ -59,20 +68,24 @@ struct TnotchSpringButtonStyle: ButtonStyle {
 
 public struct ExpandedNotchContent: View {
     @ObservedObject var coordinator: NotchCoordinator
+    @ObservedObject private var settings: TnotchSettings
     @ObservedObject private var systemMonitor: SystemMonitorService
     @ObservedObject private var aiMonitor: AIUsageMonitor
     @ObservedObject private var shelfStore: FileShelfStore
     @ObservedObject private var mediaController: MediaController
+    @ObservedObject private var calendarService: CalendarService
     @ObservedObject private var terminalService: TerminalSessionService
     @ObservedObject private var utilities: UtilitiesManager
     @Namespace private var tabNamespace
 
     public init(coordinator: NotchCoordinator) {
         self.coordinator = coordinator
+        self.settings = coordinator.settings
         self.systemMonitor = coordinator.systemMonitor
         self.aiMonitor = coordinator.aiMonitor
         self.shelfStore = coordinator.shelfStore
         self.mediaController = coordinator.mediaController
+        self.calendarService = coordinator.calendarService
         self.terminalService = coordinator.terminalService
         self.utilities = coordinator.utilities
     }
@@ -94,11 +107,11 @@ public struct ExpandedNotchContent: View {
     }
 
     private var headerBar: some View {
-        let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? max(84, coordinator.metrics.cameraCoreWidth - 76) : 12
+        let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? max(76, coordinator.metrics.cameraCoreWidth - 94) : 12
         return HStack(spacing: 0) {
-            // Left header: fluid matchedGeometryEffect tab switcher
+            // Left header: customizable fluid tab switcher
             HStack(spacing: 2) {
-                ForEach(NotchTab.allCases) { tab in
+                ForEach(settings.enabledTabs) { tab in
                     let isSelected = coordinator.activeTab == tab
                     Button {
                         withAnimation(coordinator.tabSwitchAnimation) {
@@ -115,7 +128,7 @@ public struct ExpandedNotchContent: View {
                                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
                             }
                         }
-                        .padding(.horizontal, isSelected ? 8.5 : 6)
+                        .padding(.horizontal, isSelected ? 8 : 5.5)
                         .padding(.vertical, 4.5)
                         .foregroundStyle(isSelected ? .white : .white.opacity(0.54))
                         .background {
@@ -155,11 +168,11 @@ public struct ExpandedNotchContent: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .monospacedDigit()
                         }
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(TnotchPalette.amber)
                         .padding(.horizontal, 7.5)
                         .padding(.vertical, 4)
-                        .background(Color.orange.opacity(0.16), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.orange.opacity(0.28), lineWidth: 0.6))
+                        .background(TnotchPalette.amber.opacity(0.12), in: Capsule())
+                        .overlay(Capsule().strokeBorder(TnotchPalette.amber.opacity(0.22), lineWidth: 0.6))
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
                 }
@@ -169,10 +182,10 @@ public struct ExpandedNotchContent: View {
                 } label: {
                     Image(systemName: utilities.isKeepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(utilities.isKeepAwakeActive ? .orange : .white.opacity(0.62))
+                        .foregroundStyle(utilities.isKeepAwakeActive ? TnotchPalette.amber : .white.opacity(0.60))
                         .frame(width: 24, height: 24)
                         .background(
-                            Circle().fill(utilities.isKeepAwakeActive ? Color.orange.opacity(0.18) : Color.white.opacity(0.08))
+                            Circle().fill(utilities.isKeepAwakeActive ? TnotchPalette.amber.opacity(0.14) : Color.white.opacity(0.075))
                         )
                 }
                 .buttonStyle(TnotchSpringButtonStyle())
@@ -183,10 +196,10 @@ public struct ExpandedNotchContent: View {
                 } label: {
                     Image(systemName: coordinator.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(coordinator.isPinned ? .cyan : .white.opacity(0.62))
+                        .foregroundStyle(coordinator.isPinned ? TnotchPalette.ice : .white.opacity(0.60))
                         .frame(width: 24, height: 24)
                         .background(
-                            Circle().fill(coordinator.isPinned ? Color.cyan.opacity(0.18) : Color.white.opacity(0.08))
+                            Circle().fill(coordinator.isPinned ? TnotchPalette.ice.opacity(0.14) : Color.white.opacity(0.075))
                         )
                 }
                 .buttonStyle(TnotchSpringButtonStyle())
@@ -212,6 +225,7 @@ public struct ExpandedNotchContent: View {
     private func compactTabLabel(_ tab: NotchTab) -> String {
         switch tab {
         case .aiUsage: return "AI"
+        case .calendar: return "Cal"
         case .terminal: return "Term"
         default: return tab.title
         }
@@ -230,6 +244,8 @@ public struct ExpandedNotchContent: View {
             ShelfTabView(shelfStore: shelfStore, isDragTargeted: coordinator.isDragTargeted)
         case .media:
             MediaTabView(mediaController: mediaController, isDemoMode: coordinator.isDemoMode)
+        case .calendar:
+            CalendarTabView(calendarService: calendarService, isDemoMode: coordinator.isDemoMode)
         case .terminal:
             TerminalTabView(terminalService: terminalService, isDemoMode: coordinator.isDemoMode)
         case .timer:
@@ -242,17 +258,21 @@ public struct ExpandedNotchContent: View {
 
 struct OverviewTabView: View {
     @ObservedObject var coordinator: NotchCoordinator
+    @ObservedObject private var settings: TnotchSettings
     @ObservedObject private var systemMonitor: SystemMonitorService
     @ObservedObject private var aiMonitor: AIUsageMonitor
     @ObservedObject private var mediaController: MediaController
+    @ObservedObject private var calendarService: CalendarService
     @ObservedObject private var shelfStore: FileShelfStore
     @ObservedObject private var utilities: UtilitiesManager
 
     init(coordinator: NotchCoordinator) {
         self.coordinator = coordinator
+        self.settings = coordinator.settings
         self.systemMonitor = coordinator.systemMonitor
         self.aiMonitor = coordinator.aiMonitor
         self.mediaController = coordinator.mediaController
+        self.calendarService = coordinator.calendarService
         self.shelfStore = coordinator.shelfStore
         self.utilities = coordinator.utilities
     }
@@ -282,7 +302,7 @@ struct OverviewTabView: View {
                     }
 
                     if mediaController.state.hasTrack {
-                        CapsuleProgressBar(value: mediaController.state.progress, tint: .indigo, height: 3.5)
+                        CapsuleProgressBar(value: mediaController.state.progress, tint: TnotchPalette.ice, height: 3.5)
                     }
 
                     Spacer(minLength: 0)
@@ -305,13 +325,13 @@ struct OverviewTabView: View {
                         .buttonStyle(TnotchSpringButtonStyle())
 
                         Spacer()
-                        MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: .cyan, animate: !coordinator.isDemoMode)
+                        MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: TnotchPalette.ice, animate: !coordinator.isDemoMode)
                     }
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(.white.opacity(0.90))
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .notchGlassCard(cornerRadius: 15, accent: mediaController.state.isPlaying ? .indigo : nil)
+                .notchGlassCard(cornerRadius: 15)
             }
             .buttonStyle(TnotchSpringButtonStyle())
 
@@ -326,17 +346,17 @@ struct OverviewTabView: View {
                         MetricMiniPill(
                             label: "CPU",
                             value: TelemetryFormatter.formatPercent(systemMonitor.snapshot.cpuPercent),
-                            tint: .cyan
+                            tint: TnotchPalette.ice
                         )
                         MetricMiniPill(
                             label: "MEM",
                             value: TelemetryFormatter.formatPercent(systemMonitor.snapshot.memoryPercent),
-                            tint: .mint
+                            tint: TnotchPalette.sage
                         )
                         MetricMiniPill(
                             label: "NET ↓",
                             value: TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.downloadBytesPerSec),
-                            tint: .indigo
+                            tint: TnotchPalette.lavender
                         )
                     }
                     .padding(.horizontal, 12)
@@ -354,22 +374,22 @@ struct OverviewTabView: View {
                     HStack(spacing: 9) {
                         Image(systemName: "brain.head.profile")
                             .font(.system(size: 13))
-                            .foregroundStyle(.purple)
+                            .foregroundStyle(TnotchPalette.lavender)
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
                                 Text("AI 5h")
                                     .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.65))
+                                    .foregroundStyle(.white.opacity(0.62))
                                 Spacer()
                                 Text(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))
                                     .font(.system(size: 11, weight: .bold))
                                     .monospacedDigit()
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.white.opacity(0.92))
                             }
                             CapsuleProgressBar(
                                 value: aiMonitor.snapshot.fiveHourProgress,
-                                tint: .purple,
-                                height: 5
+                                tint: TnotchPalette.lavender,
+                                height: 4.5
                             )
                         }
                     }
@@ -382,63 +402,115 @@ struct OverviewTabView: View {
             }
             .frame(width: 204)
 
-            // Right: Shelf + Quick Terminal
+            // Right: Calendar / Shelf + Quick Terminal
             VStack(spacing: 10) {
-                Button {
-                    withAnimation(coordinator.tabSwitchAnimation) {
-                        coordinator.activeTab = .shelf
-                    }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "tray.and.arrow.down.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.cyan)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Drop Shelf")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                            Text(shelfStore.items.isEmpty ? "Drag files here" : "\(shelfStore.items.count) items staged")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.white.opacity(0.55))
+                if settings.showCalendarInOverview {
+                    Button {
+                        withAnimation(coordinator.tabSwitchAnimation) {
+                            coordinator.activeTab = .calendar
                         }
-                        Spacer()
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 13))
+                                .foregroundStyle(TnotchPalette.amber)
+                            VStack(alignment: .leading, spacing: 1) {
+                                if let next = calendarService.nextUpcomingEvent {
+                                    Text(next.title)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.94))
+                                        .lineLimit(1)
+                                    Text(next.timeRangeLabel())
+                                        .font(.system(size: 10))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.54))
+                                } else {
+                                    Text("Calendar")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.94))
+                                    Text(calendarService.authorizationState == .authorized ? "No upcoming events" : "Tap to connect")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.white.opacity(0.52))
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .notchGlassCard(cornerRadius: 14)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .notchGlassCard(cornerRadius: 14)
+                    .buttonStyle(TnotchSpringButtonStyle())
+                } else {
+                    Button {
+                        withAnimation(coordinator.tabSwitchAnimation) {
+                            coordinator.activeTab = .shelf
+                        }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "tray.and.arrow.down.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(TnotchPalette.ice)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Drop Shelf")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.94))
+                                Text(shelfStore.items.isEmpty ? "Drag files here" : "\(shelfStore.items.count) items staged")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.white.opacity(0.52))
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .notchGlassCard(cornerRadius: 14)
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
                 }
-                .buttonStyle(TnotchSpringButtonStyle())
 
-                Button {
-                    withAnimation(coordinator.tabSwitchAnimation) {
-                        coordinator.activeTab = .terminal
-                    }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "terminal.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.mint)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Quick Terminal")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                            Text(coordinator.terminalService.displayDirectory)
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.55))
-                                .lineLimit(1)
-                                .truncationMode(.head)
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(coordinator.tabSwitchAnimation) {
+                            coordinator.activeTab = .shelf
                         }
-                        Spacer()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "tray.and.arrow.down.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(TnotchPalette.ice)
+                            Text("\(shelfStore.items.count)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .notchGlassCard(cornerRadius: 14)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .notchGlassCard(cornerRadius: 14)
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .help("Drop Shelf")
+
+                    Button {
+                        withAnimation(coordinator.tabSwitchAnimation) {
+                            coordinator.activeTab = .terminal
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "terminal.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(TnotchPalette.sage)
+                            Text("zsh")
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .notchGlassCard(cornerRadius: 14)
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .help("Quick Terminal")
                 }
-                .buttonStyle(TnotchSpringButtonStyle())
             }
-            .frame(width: 184)
+            .frame(width: 192)
         }
         .padding(.vertical, 2)
     }
@@ -475,7 +547,7 @@ struct SystemTabView: View {
             TelemetryDetailCard(
                 title: "CPU Load",
                 icon: "cpu",
-                tint: .cyan,
+                tint: TnotchPalette.ice,
                 primaryValue: TelemetryFormatter.formatPercent(s.cpuPercent),
                 subtitle: String(format: "Usr %.0f%% · Sys %.0f%%", s.userCPUPercent, s.systemCPUPercent),
                 history: systemMonitor.cpuHistory,
@@ -485,7 +557,7 @@ struct SystemTabView: View {
             TelemetryDetailCard(
                 title: "Memory",
                 icon: "memorychip",
-                tint: .mint,
+                tint: TnotchPalette.sage,
                 primaryValue: TelemetryFormatter.formatMemoryGiB(s.memoryUsedBytes),
                 subtitle: "\(TelemetryFormatter.formatPercent(s.memoryPercent)) · \(s.memoryPressure.rawValue)",
                 history: systemMonitor.memoryHistory,
@@ -495,7 +567,7 @@ struct SystemTabView: View {
             TelemetryDetailCard(
                 title: "Network",
                 icon: "network",
-                tint: .indigo,
+                tint: TnotchPalette.lavender,
                 primaryValue: "↓ \(TelemetryFormatter.formatBytesPerSecond(s.downloadBytesPerSec))",
                 subtitle: "↑ \(TelemetryFormatter.formatBytesPerSecond(s.uploadBytesPerSec))",
                 history: systemMonitor.downloadHistory,
@@ -506,31 +578,31 @@ struct SystemTabView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "internaldrive.fill")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(TnotchPalette.amber)
                     Text("Storage & Power")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.78))
+                        .foregroundStyle(.white.opacity(0.75))
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(TelemetryFormatter.formatGigabytes(s.diskFreeBytes))
                         .font(.system(size: 16.5, weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(0.95))
                     Text("Free of \(TelemetryFormatter.formatGigabytes(s.diskTotalBytes))")
                         .font(.system(size: 10))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(.white.opacity(0.52))
                 }
 
                 Spacer(minLength: 0)
 
-                Divider().overlay(Color.white.opacity(0.09))
+                Divider().overlay(Color.white.opacity(0.08))
 
                 HStack(spacing: 6) {
                     Image(systemName: s.isCharging || s.isPluggedIn ? "bolt.fill" : "battery.100")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(s.isCharging || s.isPluggedIn ? .green : .white.opacity(0.75))
+                        .foregroundStyle(s.isCharging || s.isPluggedIn ? TnotchPalette.sage : .white.opacity(0.75))
                     if let pct = s.batteryPercent {
                         Text("\(pct)%")
                             .font(.system(size: 12, weight: .semibold))
@@ -701,30 +773,30 @@ struct AIUsageTabView: View {
                         Text("\(TelemetryFormatter.formatTokenCount(snap.totalFiveHourTokens)) / \(TelemetryFormatter.formatTokenCount(snap.fiveHourBudget))")
                             .font(.system(size: 10.5, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.purple)
+                            .foregroundStyle(TnotchPalette.lavender)
                     }
                     CapsuleProgressBar(
                         value: snap.fiveHourProgress,
-                        tint: snap.fiveHourProgress > 0.85 ? .orange : .purple,
-                        height: 6
+                        tint: snap.fiveHourProgress > 0.85 ? TnotchPalette.amber : TnotchPalette.lavender,
+                        height: 5
                     )
                 }
 
-                Divider().frame(height: 26).overlay(Color.white.opacity(0.1))
+                Divider().frame(height: 26).overlay(Color.white.opacity(0.09))
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Window Reset")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.58))
+                        .foregroundStyle(.white.opacity(0.56))
                     if let reset = snap.nextResetCountdown {
                         Text(TelemetryFormatter.formatCountdown(reset))
                             .font(.system(size: 13.5, weight: .bold))
                             .monospacedDigit()
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(TnotchPalette.amber)
                     } else {
                         Text("Ready")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(TnotchPalette.sage)
                     }
                 }
 
@@ -769,9 +841,8 @@ struct AIProviderCard: View {
                 Spacer()
                 if summary.isActiveRecently {
                     Circle()
-                        .fill(Color.green)
-                        .frame(width: 6, height: 6)
-                        .shadow(color: .green.opacity(0.7), radius: 4)
+                        .fill(TnotchPalette.sage)
+                        .frame(width: 5.5, height: 5.5)
                 }
             }
 
@@ -800,10 +871,10 @@ struct AIProviderCard: View {
 
     private var providerColor: Color {
         switch summary.provider {
-        case .claude: return .orange
-        case .codex: return .mint
-        case .orca: return .cyan
-        case .gemini: return .indigo
+        case .claude: return TnotchPalette.amber
+        case .codex: return TnotchPalette.sage
+        case .orca: return TnotchPalette.ice
+        case .gemini: return TnotchPalette.lavender
         }
     }
 }
@@ -822,7 +893,7 @@ struct ShelfTabView: View {
                     systemImage: isDragTargeted ? "arrow.down.doc.fill" : "tray.and.arrow.down.fill"
                 )
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isDragTargeted ? .cyan : .white.opacity(0.78))
+                .foregroundStyle(isDragTargeted ? TnotchPalette.ice : .white.opacity(0.75))
 
                 Spacer()
 
@@ -832,20 +903,20 @@ struct ShelfTabView: View {
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.82))
+                    .foregroundStyle(.white.opacity(0.80))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.09), in: Capsule())
+                    .background(Color.white.opacity(0.08), in: Capsule())
 
                     Button("Clear") {
                         shelfStore.clear()
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.red.opacity(0.92))
+                    .foregroundStyle(TnotchPalette.rose)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
-                    .background(Color.red.opacity(0.16), in: Capsule())
+                    .background(TnotchPalette.rose.opacity(0.12), in: Capsule())
                 }
             }
 
@@ -938,7 +1009,7 @@ struct ShelfFileCard: View {
                 } label: {
                     Image(systemName: "folder")
                         .font(.system(size: 10))
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(TnotchPalette.ice)
                 }
                 .buttonStyle(TnotchSpringButtonStyle())
                 .help("Reveal in Finder")
@@ -994,9 +1065,9 @@ struct MediaTabView: View {
                         Text(s.source.rawValue.uppercased())
                             .font(.system(size: 9.5, weight: .bold))
                             .tracking(0.9)
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(TnotchPalette.ice)
                         Spacer()
-                        MiniEqualizerBars(isPlaying: s.isPlaying, tint: .green, animate: !isDemoMode)
+                        MiniEqualizerBars(isPlaying: s.isPlaying, tint: TnotchPalette.sage, animate: !isDemoMode)
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -1046,7 +1117,7 @@ struct MediaTabView: View {
             }
             .padding(13)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .notchGlassCard(cornerRadius: 15, accent: .indigo)
+            .notchGlassCard(cornerRadius: 15)
         } else {
             HStack(spacing: 16) {
                 AlbumArtThumb(data: nil, size: 78)
@@ -1105,7 +1176,7 @@ struct AlbumArtThumb: View {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color(red: 0.25, green: 0.29, blue: 0.84), Color(red: 0.48, green: 0.17, blue: 0.65)],
+                            colors: [Color(red: 0.20, green: 0.24, blue: 0.36), Color(red: 0.12, green: 0.14, blue: 0.22)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -1113,14 +1184,272 @@ struct AlbumArtThumb: View {
                     .frame(width: size, height: size)
                 Image(systemName: "music.quarternote.3")
                     .font(.system(size: size * 0.36, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.94))
+                    .foregroundStyle(.white.opacity(0.88))
             }
-            .shadow(color: Color.indigo.opacity(0.35), radius: 10, y: 4)
+            .shadow(color: Color.black.opacity(0.35), radius: 10, y: 4)
         }
     }
 }
 
-// MARK: - 6. Embedded Interactive Terminal
+// MARK: - 6. Calendar & Agenda
+
+struct CalendarTabView: View {
+    @ObservedObject var calendarService: CalendarService
+    var isDemoMode: Bool = false
+
+    private let weekdayLabels = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+
+    var body: some View {
+        HStack(spacing: 10) {
+            // Left: Month Calendar Grid
+            VStack(spacing: 6) {
+                HStack {
+                    Text(monthTitle(calendarService.displayedMonth))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                    Spacer()
+                    Button {
+                        calendarService.shiftMonth(-1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(width: 20, height: 20)
+                            .background(Color.white.opacity(0.07), in: Circle())
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+
+                    Button {
+                        calendarService.displayedMonth = Date()
+                        calendarService.selectedDate = Date()
+                    } label: {
+                        Text("Today")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.76))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.07), in: Capsule())
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+
+                    Button {
+                        calendarService.shiftMonth(1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(width: 20, height: 20)
+                            .background(Color.white.opacity(0.07), in: Circle())
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                }
+
+                LazyVGrid(columns: columns, spacing: 2) {
+                    ForEach(weekdayLabels, id: \.self) { wd in
+                        Text(wd)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.42))
+                            .frame(height: 13)
+                    }
+
+                    ForEach(calendarService.monthGridDays) { day in
+                        let isSelected = Calendar.current.isDate(day.date, inSameDayAs: calendarService.selectedDate)
+                        Button {
+                            calendarService.selectedDate = day.date
+                        } label: {
+                            VStack(spacing: 1) {
+                                Text("\(day.dayNumber)")
+                                    .font(.system(size: 10, weight: day.isToday || isSelected ? .bold : .regular))
+                                    .monospacedDigit()
+                                    .foregroundStyle(dayForeground(day: day, isSelected: isSelected))
+                                Circle()
+                                    .fill(day.hasEvents ? TnotchPalette.ice.opacity(day.isToday ? 0.95 : 0.75) : .clear)
+                                    .frame(width: 3, height: 3)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 20)
+                            .background {
+                                if day.isToday {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(Color.white.opacity(0.86))
+                                } else if isSelected {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(Color.white.opacity(0.14))
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(11)
+            .frame(width: 242)
+            .frame(maxHeight: .infinity)
+            .notchGlassCard(cornerRadius: 14)
+
+            // Right: Selected Day Agenda
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(selectedDayTitle(calendarService.selectedDate))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                    Spacer()
+                    if calendarService.authorizationState == .authorized {
+                        Button {
+                            calendarService.refresh()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.68))
+                                .frame(width: 22, height: 22)
+                                .background(Color.white.opacity(0.07), in: Circle())
+                        }
+                        .buttonStyle(TnotchSpringButtonStyle())
+                    }
+                }
+
+                if calendarService.authorizationState != .authorized {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Spacer(minLength: 0)
+                        Text(calendarService.authorizationState == .denied ? "Calendar permission is turned off" : "Connect Apple Calendar")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.90))
+                        Text("Allow Tnotch to read your events in macOS Privacy & Security › Calendars.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.54))
+                        Button(calendarService.authorizationState == .denied ? "Open System Settings" : "Allow Calendar Access") {
+                            if calendarService.authorizationState == .denied,
+                               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                                NSWorkspace.shared.open(url)
+                            } else {
+                                calendarService.requestAccess()
+                            }
+                        }
+                        .buttonStyle(TnotchSpringButtonStyle())
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.black.opacity(0.92))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.86), in: Capsule())
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    let dayEvents = calendarService.events(on: calendarService.selectedDate)
+                    if dayEvents.isEmpty {
+                        VStack(spacing: 5) {
+                            Spacer(minLength: 0)
+                            Image(systemName: "calendar.badge.checkmark")
+                                .font(.system(size: 20))
+                                .foregroundStyle(.white.opacity(0.42))
+                            Text("Clear schedule for this day")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.55))
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity)
+                    } else if isDemoMode {
+                        VStack(spacing: 6) {
+                            ForEach(dayEvents.prefix(3)) { event in
+                                CalendarEventRow(event: event)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    } else {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 6) {
+                                ForEach(dayEvents) { event in
+                                    CalendarEventRow(event: event)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .notchGlassCard(cornerRadius: 14)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func dayForeground(day: CalendarMonthDay, isSelected: Bool) -> Color {
+        if day.isToday { return .black }
+        if isSelected { return .white }
+        return day.isInCurrentMonth ? .white.opacity(0.86) : .white.opacity(0.30)
+    }
+
+    private func monthTitle(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "MMMM yyyy"
+        return f.string(from: date)
+    }
+
+    private func selectedDayTitle(_ date: Date) -> String {
+        let cal = Calendar.current
+        let f = DateFormatter()
+        f.dateFormat = "EEE, MMM d"
+        if cal.isDateInToday(date) {
+            return "Today · \(f.string(from: date))"
+        }
+        return f.string(from: date)
+    }
+}
+
+struct CalendarEventRow: View {
+    let event: CalendarEventItem
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Capsule(style: .continuous)
+                .fill(softColor(hex: event.colorHex))
+                .frame(width: 3, height: 28)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(event.title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(event.timeRangeLabel())
+                        .monospacedDigit()
+                    if let loc = event.location, !loc.isEmpty {
+                        Text("· \(loc)")
+                            .lineLimit(1)
+                    }
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.52))
+            }
+
+            Spacer(minLength: 0)
+
+            Text(event.calendarName)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.52))
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2.5)
+                .background(Color.white.opacity(0.06), in: Capsule())
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Color.white.opacity(0.042), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func softColor(hex: String) -> Color {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let val = UInt64(cleaned, radix: 16) else {
+            return TnotchPalette.ice
+        }
+        let r = Double((val >> 16) & 0xFF) / 255.0
+        let g = Double((val >> 8) & 0xFF) / 255.0
+        let b = Double(val & 0xFF) / 255.0
+        return Color(red: r, green: g, blue: b).opacity(0.85)
+    }
+}
+
+// MARK: - 7. Embedded Interactive Terminal
 
 struct TerminalTabView: View {
     @ObservedObject var terminalService: TerminalSessionService
@@ -1132,15 +1461,14 @@ struct TerminalTabView: View {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(terminalService.isRunning ? Color.mint : Color.white.opacity(0.35))
-                        .frame(width: 6.5, height: 6.5)
-                        .shadow(color: terminalService.isRunning ? .mint.opacity(0.75) : .clear, radius: 4)
+                        .fill(terminalService.isRunning ? TnotchPalette.sage : Color.white.opacity(0.35))
+                        .frame(width: 6, height: 6)
                     Text("zsh")
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(0.92))
                     Text(terminalService.displayDirectory)
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.cyan.opacity(0.9))
+                        .foregroundStyle(TnotchPalette.ice.opacity(0.88))
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
@@ -1155,7 +1483,7 @@ struct TerminalTabView: View {
                     TerminalQuickChip("pwd") {
                         terminalService.submitCommand("pwd")
                     }
-                    TerminalQuickChip("^C", tint: .orange) {
+                    TerminalQuickChip("^C", tint: TnotchPalette.amber) {
                         terminalService.sendInterrupt()
                     }
                     TerminalQuickChip("Copy") {
@@ -1213,15 +1541,15 @@ struct TerminalTabView: View {
             HStack(spacing: 6) {
                 Text("❯")
                     .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.mint)
+                    .foregroundStyle(TnotchPalette.sage)
 
                 if isDemoMode {
                     Text("open build/Tnotch.app")
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .foregroundStyle(.white.opacity(0.90))
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(Color.mint)
-                        .frame(width: 6.5, height: 13)
+                        .fill(TnotchPalette.sage.opacity(0.85))
+                        .frame(width: 6, height: 13)
                     Spacer()
                 } else {
                     TerminalCommandInputField(
@@ -1239,10 +1567,10 @@ struct TerminalTabView: View {
                     } label: {
                         Image(systemName: "return")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 7)
+                            .foregroundStyle(.white.opacity(0.88))
+                            .padding(.horizontal, 7.5)
                             .padding(.vertical, 3)
-                            .background(Color.mint, in: Capsule())
+                            .background(Color.white.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
                 }
@@ -1253,7 +1581,7 @@ struct TerminalTabView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .notchGlassCard(cornerRadius: 14, accent: .mint)
+        .notchGlassCard(cornerRadius: 14)
         .onAppear {
             if !isDemoMode {
                 terminalService.startIfNeeded()
@@ -1307,14 +1635,14 @@ struct TerminalLineView: View {
 
     private func color(for ansi: TerminalANSIColor) -> Color {
         switch ansi {
-        case .normal, .white, .brightWhite: return .white
-        case .black, .brightBlack: return Color.white.opacity(0.45)
-        case .red, .brightRed: return Color(red: 1.0, green: 0.42, blue: 0.42)
-        case .green, .brightGreen: return Color(red: 0.36, green: 0.92, blue: 0.58)
-        case .yellow, .brightYellow: return Color(red: 1.0, green: 0.80, blue: 0.34)
-        case .blue, .brightBlue: return Color(red: 0.42, green: 0.68, blue: 1.0)
-        case .magenta, .brightMagenta: return Color(red: 0.84, green: 0.54, blue: 1.0)
-        case .cyan, .brightCyan: return Color(red: 0.36, green: 0.88, blue: 0.98)
+        case .normal, .white, .brightWhite: return .white.opacity(0.92)
+        case .black, .brightBlack: return Color.white.opacity(0.42)
+        case .red, .brightRed: return TnotchPalette.rose
+        case .green, .brightGreen: return TnotchPalette.sage
+        case .yellow, .brightYellow: return TnotchPalette.amber
+        case .blue, .brightBlue: return TnotchPalette.slateBlue
+        case .magenta, .brightMagenta: return TnotchPalette.lavender
+        case .cyan, .brightCyan: return TnotchPalette.ice
         }
     }
 }
@@ -1424,14 +1752,14 @@ struct TimerUtilitiesTabView: View {
                     Circle()
                         .trim(from: 0, to: utilities.isTimerActive ? (1.0 - utilities.timerProgress) : 1.0)
                         .stroke(
-                            AngularGradient(colors: [.orange, .yellow, .orange], center: .center),
-                            style: StrokeStyle(lineWidth: 5.5, lineCap: .round)
+                            TnotchPalette.amber.opacity(0.88),
+                            style: StrokeStyle(lineWidth: 5, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
                     Text(TelemetryFormatter.formatCountdown(utilities.timerRemainingSeconds))
                         .font(.system(size: 16.5, weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(0.95))
                 }
                 .frame(width: 88, height: 88)
 
@@ -1443,10 +1771,10 @@ struct TimerUtilitiesTabView: View {
                             }
                             .buttonStyle(TnotchSpringButtonStyle())
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(.white.opacity(0.88))
                             .padding(.horizontal, 8.5)
                             .padding(.vertical, 4.5)
-                            .background(Color.white.opacity(0.11), in: Capsule())
+                            .background(Color.white.opacity(0.09), in: Capsule())
                         }
                     }
 
@@ -1456,10 +1784,10 @@ struct TimerUtilitiesTabView: View {
                         }
                         .buttonStyle(TnotchSpringButtonStyle())
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.black.opacity(0.92))
                         .padding(.horizontal, 13)
                         .padding(.vertical, 5.5)
-                        .background(Color.orange, in: Capsule())
+                        .background(Color.white.opacity(0.88), in: Capsule())
 
                         Button("+1m") {
                             utilities.addMinute()
@@ -1493,13 +1821,13 @@ struct TimerUtilitiesTabView: View {
                     HStack {
                         Label("Keep Awake", systemImage: "cup.and.saucer.fill")
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(utilities.isKeepAwakeActive ? .orange : .white)
+                            .foregroundStyle(utilities.isKeepAwakeActive ? TnotchPalette.amber : .white.opacity(0.90))
                         Spacer()
                         if utilities.isKeepAwakeActive {
                             Text(utilities.keepAwakeRemainingSeconds.map(TelemetryFormatter.formatCountdown) ?? "∞")
                                 .font(.system(size: 10.5, weight: .bold))
                                 .monospacedDigit()
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(TnotchPalette.amber)
                         }
                     }
 
@@ -1515,10 +1843,10 @@ struct TimerUtilitiesTabView: View {
                             }
                             .buttonStyle(TnotchSpringButtonStyle())
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(selected ? .black : .white.opacity(0.84))
+                            .foregroundStyle(selected ? .black.opacity(0.92) : .white.opacity(0.80))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4.5)
-                            .background(selected ? Color.orange : Color.white.opacity(0.09), in: Capsule())
+                            .background(selected ? Color.white.opacity(0.86) : Color.white.opacity(0.08), in: Capsule())
                         }
                     }
                 }
@@ -1532,7 +1860,7 @@ struct TimerUtilitiesTabView: View {
                     HStack {
                         Image(systemName: "sparkles.rectangle.stack")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(TnotchPalette.ice)
                         Text("Clean Screen Mode")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white)

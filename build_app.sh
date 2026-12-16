@@ -71,6 +71,10 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Tnotch displays your upcoming calendar events and schedule inside the notch.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Tnotch displays your upcoming calendar events and schedule inside the notch.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Tnotch uses Apple Events to display track info and control playback in Apple Music or Spotify.</string>
     <key>NSHighResolutionCapable</key>

@@ -16,6 +16,7 @@ public enum DemoSnapshotRenderer {
             ("demo-expanded-ai.png", .demo(isExpanded: true, tab: .aiUsage, layoutStyle: .standard, wingMode: .aiFocus, hasNotch: true), true),
             ("demo-expanded-shelf.png", .demo(isExpanded: true, tab: .shelf, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-media.png", .demo(isExpanded: true, tab: .media, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
+            ("demo-expanded-calendar.png", .demo(isExpanded: true, tab: .calendar, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-terminal.png", .demo(isExpanded: true, tab: .terminal, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true),
             ("demo-expanded-timer.png", .demo(isExpanded: true, tab: .timer, layoutStyle: .standard, wingMode: .smart, hasNotch: true), true)
         ]

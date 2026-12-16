@@ -10,6 +10,7 @@ public final class NotchCoordinator: ObservableObject {
     public let aiMonitor: AIUsageMonitor
     public let shelfStore: FileShelfStore
     public let mediaController: MediaController
+    public let calendarService: CalendarService
     public let terminalService: TerminalSessionService
     public let utilities: UtilitiesManager
 
@@ -46,6 +47,7 @@ public final class NotchCoordinator: ObservableObject {
         aiMonitor: AIUsageMonitor? = nil,
         shelfStore: FileShelfStore? = nil,
         mediaController: MediaController? = nil,
+        calendarService: CalendarService? = nil,
         terminalService: TerminalSessionService? = nil,
         utilities: UtilitiesManager? = nil,
         displayInput: DisplayGeometryInput? = nil
@@ -57,6 +59,7 @@ public final class NotchCoordinator: ObservableObject {
         self.aiMonitor = aiMonitor ?? AIUsageMonitor()
         self.shelfStore = shelfStore ?? FileShelfStore()
         self.mediaController = mediaController ?? MediaController()
+        self.calendarService = calendarService ?? CalendarService()
         self.terminalService = terminalService ?? TerminalSessionService()
         self.utilities = utilities ?? UtilitiesManager()
 
@@ -120,6 +123,7 @@ public final class NotchCoordinator: ObservableObject {
             aiMonitor: .demo(),
             shelfStore: .demo(),
             mediaController: .demo(),
+            calendarService: .demo(),
             terminalService: .demo(),
             utilities: .demo(),
             displayInput: display
@@ -135,11 +139,13 @@ public final class NotchCoordinator: ObservableObject {
         systemMonitor.start(interval: 2.0)
         aiMonitor.start(interval: 30.0, fiveHourBudget: settings.aiFiveHourTokenBudget)
         mediaController.start(interval: 2.0)
+        calendarService.start(interval: 60.0)
     }
 
     public func stopServices() {
         systemMonitor.stop()
         aiMonitor.stop()
+        calendarService.stop()
         terminalService.stopSession()
     }
 
@@ -152,7 +158,7 @@ public final class NotchCoordinator: ObservableObject {
         }
 
         let wingWidths = computeDesiredWingWidths()
-        let expandedSize = CGSize(width: 676, height: 248)
+        let expandedSize = CGSize(width: 696, height: 252)
         metrics = NotchGeometryCalculator.calculate(
             for: displayInput,
             style: settings.layoutStyle,
@@ -226,8 +232,15 @@ public final class NotchCoordinator: ObservableObject {
     }
 
     public func expand(tab: NotchTab? = nil) {
-        if let tab {
+        if let tab, settings.isTabEnabled(tab) {
             activeTab = tab
+        } else if !isExpanded,
+                  let preferred = settings.defaultOpenTab,
+                  settings.isTabEnabled(preferred) {
+            activeTab = preferred
+        } else if !settings.isTabEnabled(activeTab),
+                  let first = settings.enabledTabs.first {
+            activeTab = first
         }
         withAnimation(notchAnimation) {
             isExpanded = true
@@ -285,6 +298,10 @@ public final class NotchCoordinator: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     self.aiMonitor.updateBudget(self.settings.aiFiveHourTokenBudget)
+                    if !self.settings.isTabEnabled(self.activeTab),
+                       let first = self.settings.enabledTabs.first {
+                        self.activeTab = first
+                    }
                     self.recomputeGeometry()
                 }
             }

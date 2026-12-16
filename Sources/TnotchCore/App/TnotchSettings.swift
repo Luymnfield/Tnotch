@@ -7,6 +7,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
     case aiUsage
     case shelf
     case media
+    case calendar
     case terminal
     case timer
 
@@ -19,8 +20,22 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .aiUsage: return "AI Usage"
         case .shelf: return "Shelf"
         case .media: return "Media"
+        case .calendar: return "Calendar"
         case .terminal: return "Terminal"
         case .timer: return "Timer"
+        }
+    }
+
+    public var summaryDescription: String {
+        switch self {
+        case .overview: return "Unified bento dashboard of key cards"
+        case .system: return "CPU, memory, network, disk, and power"
+        case .aiUsage: return "Local Claude, Orca, Codex, and Gemini usage"
+        case .shelf: return "Drag-and-drop temporary file staging tray"
+        case .media: return "Apple Music & Spotify playback controls"
+        case .calendar: return "Month grid and upcoming macOS Calendar events"
+        case .terminal: return "Embedded interactive zsh shell"
+        case .timer: return "Focus timer, Keep Awake, and Clean Screen"
         }
     }
 
@@ -31,6 +46,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .aiUsage: return "brain.head.profile"
         case .shelf: return "tray.and.arrow.down.fill"
         case .media: return "music.note"
+        case .calendar: return "calendar"
         case .terminal: return "terminal.fill"
         case .timer: return "timer"
         }
@@ -121,6 +137,21 @@ public final class TnotchSettings: ObservableObject {
     @Published public var aiFiveHourTokenBudget: Int {
         didSet { defaults.set(aiFiveHourTokenBudget, forKey: Keys.aiFiveHourTokenBudget) }
     }
+    @Published public var enabledTabs: [NotchTab] {
+        didSet { defaults.set(enabledTabs.map(\.rawValue), forKey: Keys.enabledTabs) }
+    }
+    @Published public var defaultOpenTab: NotchTab? {
+        didSet {
+            if let tab = defaultOpenTab {
+                defaults.set(tab.rawValue, forKey: Keys.defaultOpenTab)
+            } else {
+                defaults.removeObject(forKey: Keys.defaultOpenTab)
+            }
+        }
+    }
+    @Published public var showCalendarInOverview: Bool {
+        didSet { defaults.set(showCalendarInOverview, forKey: Keys.showCalendarInOverview) }
+    }
 
     private enum Keys {
         static let interactionMode = "tnotch.interactionMode"
@@ -134,6 +165,9 @@ public final class TnotchSettings: ObservableObject {
         static let showMenuBarExtra = "tnotch.showMenuBarExtra"
         static let hasCompletedOnboarding = "tnotch.hasCompletedOnboarding"
         static let aiFiveHourTokenBudget = "tnotch.aiFiveHourTokenBudget"
+        static let enabledTabs = "tnotch.enabledTabs"
+        static let defaultOpenTab = "tnotch.defaultOpenTab"
+        static let showCalendarInOverview = "tnotch.showCalendarInOverview"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -170,5 +204,46 @@ public final class TnotchSettings: ObservableObject {
 
         let budget = defaults.object(forKey: Keys.aiFiveHourTokenBudget) as? Int ?? 5_000_000
         self.aiFiveHourTokenBudget = max(100_000, budget)
+
+        if let storedRaw = defaults.stringArray(forKey: Keys.enabledTabs) {
+            let parsed = storedRaw.compactMap(NotchTab.init(rawValue:))
+            self.enabledTabs = parsed.isEmpty ? NotchTab.allCases : parsed
+        } else {
+            self.enabledTabs = NotchTab.allCases
+        }
+
+        self.defaultOpenTab = defaults.string(forKey: Keys.defaultOpenTab).flatMap(NotchTab.init(rawValue:))
+        self.showCalendarInOverview = defaults.object(forKey: Keys.showCalendarInOverview) as? Bool ?? true
+    }
+
+    public func isTabEnabled(_ tab: NotchTab) -> Bool {
+        enabledTabs.contains(tab)
+    }
+
+    public func setTab(_ tab: NotchTab, enabled: Bool) {
+        if enabled {
+            if !enabledTabs.contains(tab) {
+                enabledTabs.append(tab)
+            }
+        } else {
+            guard enabledTabs.count > 1 else { return }
+            enabledTabs.removeAll { $0 == tab }
+            if defaultOpenTab == tab {
+                defaultOpenTab = nil
+            }
+        }
+    }
+
+    public func moveTab(_ tab: NotchTab, offset: Int) {
+        guard let index = enabledTabs.firstIndex(of: tab) else { return }
+        let target = index + offset
+        guard target >= 0, target < enabledTabs.count else { return }
+        enabledTabs.swapAt(index, target)
+    }
+
+    public func resetModulesToDefault() {
+        enabledTabs = NotchTab.allCases
+        defaultOpenTab = nil
+        showCalendarInOverview = true
     }
 }

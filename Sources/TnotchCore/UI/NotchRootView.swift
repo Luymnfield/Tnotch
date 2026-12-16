@@ -113,19 +113,19 @@ public struct NotchRootView: View {
 
     private var borderColors: [Color] {
         if coordinator.isDragTargeted {
-            return [Color.cyan.opacity(0.90), Color.blue.opacity(0.45)]
+            return [Color(red: 0.56, green: 0.74, blue: 0.86).opacity(0.75), Color.white.opacity(0.22)]
         }
         if coordinator.isExpanded {
-            return [Color.white.opacity(0.18), Color.white.opacity(0.05)]
+            return [Color.white.opacity(0.14), Color.white.opacity(0.04)]
         }
-        return [Color.white.opacity(0.11), Color.white.opacity(0.03)]
+        return [Color.white.opacity(0.09), Color.white.opacity(0.025)]
     }
 
     @ViewBuilder
     private func ambientHeaderGlow(width: CGFloat, height: CGFloat) -> some View {
         if coordinator.isDragTargeted {
             RadialGradient(
-                colors: [Color.cyan.opacity(0.28), .clear],
+                colors: [Color(red: 0.56, green: 0.74, blue: 0.86).opacity(0.14), .clear],
                 center: .bottom,
                 startRadius: 10,
                 endRadius: width * 0.62
@@ -133,7 +133,7 @@ public struct NotchRootView: View {
             .frame(width: width, height: height)
         } else if coordinator.isExpanded && coordinator.activeTab == .terminal {
             RadialGradient(
-                colors: [Color.mint.opacity(0.14), Color.cyan.opacity(0.06), .clear],
+                colors: [Color(red: 0.52, green: 0.78, blue: 0.68).opacity(0.06), .clear],
                 center: .top,
                 startRadius: 10,
                 endRadius: width * 0.68
@@ -141,26 +141,26 @@ public struct NotchRootView: View {
             .frame(width: width, height: height)
         } else if coordinator.isExpanded && mediaController.state.isPlaying {
             RadialGradient(
-                colors: [Color.indigo.opacity(0.26), Color.purple.opacity(0.10), .clear],
+                colors: [Color(red: 0.48, green: 0.58, blue: 0.82).opacity(0.09), .clear],
                 center: .topLeading,
                 startRadius: 8,
-                endRadius: width * 0.72
+                endRadius: width * 0.68
             )
             .frame(width: width, height: height)
         } else if coordinator.isExpanded && utilities.isKeepAwakeActive {
             RadialGradient(
-                colors: [Color.orange.opacity(0.16), .clear],
+                colors: [Color(red: 0.84, green: 0.68, blue: 0.44).opacity(0.06), .clear],
                 center: .topTrailing,
                 startRadius: 8,
-                endRadius: width * 0.56
+                endRadius: width * 0.52
             )
             .frame(width: width, height: height)
         } else if coordinator.isExpanded {
             RadialGradient(
-                colors: [Color.white.opacity(0.05), .clear],
+                colors: [Color.white.opacity(0.035), .clear],
                 center: .top,
                 startRadius: 4,
-                endRadius: width * 0.60
+                endRadius: width * 0.56
             )
             .frame(width: width, height: height)
         }
@@ -213,7 +213,7 @@ struct CollapsedNotchContent: View {
                     .fill(statusDotColor)
                     .frame(width: 6, height: 6)
                 if mediaController.state.isPlaying {
-                    MiniEqualizerBars(isPlaying: true, tint: .cyan, animate: !coordinator.isDemoMode)
+                    MiniEqualizerBars(isPlaying: true, tint: Color(red: 0.56, green: 0.74, blue: 0.86), animate: !coordinator.isDemoMode)
                 }
             }
             .padding(.leading, 4)
@@ -226,11 +226,11 @@ struct CollapsedNotchContent: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(mediaController.state.title)
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.94))
+                                .foregroundStyle(.white.opacity(0.92))
                                 .lineLimit(1)
                             Text(mediaController.state.artist)
                                 .font(.system(size: 9))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.white.opacity(0.52))
                                 .lineLimit(1)
                         }
                     }
@@ -239,15 +239,15 @@ struct CollapsedNotchContent: View {
                     HStack(spacing: 6) {
                         Image(systemName: "cpu")
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                         Text(TelemetryFormatter.formatPercent(systemMonitor.snapshot.cpuPercent))
                             .font(.system(size: 11, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(.white.opacity(0.90))
                         Text("MEM \(TelemetryFormatter.formatPercent(systemMonitor.snapshot.memoryPercent))")
                             .font(.system(size: 9.5, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.white.opacity(0.52))
                             .lineLimit(1)
                     }
                     .padding(.leading, 2)
@@ -256,17 +256,17 @@ struct CollapsedNotchContent: View {
                 HStack(spacing: 5) {
                     Image(systemName: "cpu")
                         .font(.system(size: 10))
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                     Text(TelemetryFormatter.formatPercent(systemMonitor.snapshot.cpuPercent))
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(0.92))
                     Text("·")
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.white.opacity(0.32))
                     Text(TelemetryFormatter.formatPercent(systemMonitor.snapshot.memoryPercent))
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.mint)
+                        .foregroundStyle(Color(red: 0.52, green: 0.78, blue: 0.68))
                 }
                 .padding(.leading, 2)
             case .aiFocus:
@@ -274,7 +274,7 @@ struct CollapsedNotchContent: View {
                 HStack(spacing: 5) {
                     Image(systemName: active?.provider.symbolName ?? "sparkles")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.purple)
+                        .foregroundStyle(Color(red: 0.66, green: 0.64, blue: 0.84))
                     Text(active?.provider.shortName ?? "AI")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.9))
@@ -282,7 +282,7 @@ struct CollapsedNotchContent: View {
                     Text(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalTodayTokens))
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.60))
                 }
                 .padding(.leading, 2)
             case .minimal:
@@ -298,11 +298,11 @@ struct CollapsedNotchContent: View {
             HStack(spacing: 5) {
                 Image(systemName: utilities.isTimerRunning ? "timer" : "pause.fill")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
                 Text(TelemetryFormatter.formatCountdown(utilities.timerRemainingSeconds))
                     .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color(red: 0.86, green: 0.73, blue: 0.52))
                     .lineLimit(1)
             }
             .padding(.trailing, 4)
@@ -311,16 +311,16 @@ struct CollapsedNotchContent: View {
                 if utilities.isKeepAwakeActive {
                     Image(systemName: "cup.and.saucer.fill")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
                 }
                 if !shelfStore.items.isEmpty {
                     Text("\(shelfStore.items.count)")
                         .font(.system(size: 10, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Color.cyan.opacity(0.18), in: Capsule())
+                        .background(Color.white.opacity(0.10), in: Capsule())
                 }
             }
             .padding(.trailing, 4)
@@ -333,25 +333,25 @@ struct CollapsedNotchContent: View {
                             Text(TelemetryFormatter.formatCountdown(reset))
                                 .font(.system(size: 9.5, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(.white.opacity(0.52))
                         }
-                        MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: .green, animate: !coordinator.isDemoMode)
+                        MiniEqualizerBars(isPlaying: mediaController.state.isPlaying, tint: Color(red: 0.52, green: 0.78, blue: 0.68), animate: !coordinator.isDemoMode)
                     }
                     .padding(.trailing, 4)
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                         Text(TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.downloadBytesPerSec))
                             .font(.system(size: 10.5, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.9))
+                            .foregroundStyle(.white.opacity(0.88))
                         if aiMonitor.snapshot.totalFiveHourTokens > 0 {
                             Text("· \(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))")
                                 .font(.system(size: 10, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(.purple.opacity(0.95))
+                                .foregroundStyle(Color(red: 0.66, green: 0.64, blue: 0.84))
                         }
                     }
                     .padding(.trailing, 4)
@@ -361,11 +361,11 @@ struct CollapsedNotchContent: View {
                     Text("↓\(TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.downloadBytesPerSec))")
                         .font(.system(size: 10, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
                     Text("↑\(TelemetryFormatter.formatCompactSpeed(systemMonitor.snapshot.uploadBytesPerSec))")
                         .font(.system(size: 10, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.58))
                 }
                 .padding(.trailing, 4)
             case .aiFocus:
@@ -373,12 +373,12 @@ struct CollapsedNotchContent: View {
                     Text("5h \(TelemetryFormatter.formatTokenCount(aiMonitor.snapshot.totalFiveHourTokens))")
                         .font(.system(size: 10, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.88))
+                        .foregroundStyle(.white.opacity(0.86))
                     if let reset = aiMonitor.snapshot.nextResetCountdown {
                         Text(TelemetryFormatter.formatCountdown(reset))
                             .font(.system(size: 9.5, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
                     }
                 }
                 .padding(.trailing, 4)
@@ -389,10 +389,10 @@ struct CollapsedNotchContent: View {
     }
 
     private var statusDotColor: Color {
-        if utilities.isTimerActive { return .orange }
-        if mediaController.state.isPlaying { return .green }
-        if utilities.isKeepAwakeActive { return .yellow }
-        return .white.opacity(0.45)
+        if utilities.isTimerActive { return Color(red: 0.84, green: 0.68, blue: 0.44) }
+        if mediaController.state.isPlaying { return Color(red: 0.52, green: 0.78, blue: 0.68) }
+        if utilities.isKeepAwakeActive { return Color(red: 0.82, green: 0.74, blue: 0.52) }
+        return .white.opacity(0.42)
     }
 }
 
@@ -411,7 +411,7 @@ struct MiniArtworkOrBadge: View {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [.indigo, .purple],
+                            colors: [Color(red: 0.24, green: 0.28, blue: 0.42), Color(red: 0.16, green: 0.18, blue: 0.28)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -419,7 +419,7 @@ struct MiniArtworkOrBadge: View {
                     .frame(width: 18, height: 18)
                 Image(systemName: "music.note")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.white.opacity(0.9))
             }
         }
     }

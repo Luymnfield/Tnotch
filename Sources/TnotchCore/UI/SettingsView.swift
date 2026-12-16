@@ -196,10 +196,108 @@ public struct SettingsView: View {
             Text("Modules")
                 .font(.title2.weight(.semibold))
 
-            GroupBox("AI Model Usage") {
+            GroupBox("Notch Window Tabs & Order") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("Open notch to", selection: defaultOpenTabBinding) {
+                        Text("Remember Last Tab").tag("last")
+                        ForEach(settings.enabledTabs) { tab in
+                            Text(tab.title).tag(tab.rawValue)
+                        }
+                    }
+
+                    Divider()
+
+                    ForEach(orderedAllTabs) { tab in
+                        let enabled = settings.isTabEnabled(tab)
+                        let enabledIdx = settings.enabledTabs.firstIndex(of: tab)
+                        HStack(spacing: 10) {
+                            Image(systemName: tab.symbolName)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(enabled ? .primary : .secondary)
+                                .frame(width: 22, height: 22)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tab.title)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(tab.summaryDescription)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
+
+                            if let idx = enabledIdx {
+                                Button {
+                                    settings.moveTab(tab, offset: -1)
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(idx == 0)
+
+                                Button {
+                                    settings.moveTab(tab, offset: 1)
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(idx == settings.enabledTabs.count - 1)
+                            }
+
+                            Toggle("", isOn: Binding(
+                                get: { enabled },
+                                set: { settings.setTab(tab, enabled: $0) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(enabled && settings.enabledTabs.count <= 1)
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    Divider()
+
+                    HStack {
+                        Toggle("Show upcoming event card on Home tab", isOn: $settings.showCalendarInOverview)
+                        Spacer()
+                        Button("Reset Modules") {
+                            settings.resetModulesToDefault()
+                        }
+                        .font(.caption)
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox("Calendar & AI Usage") {
                 VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("macOS Calendar Access")
+                                .font(.subheadline.weight(.medium))
+                            Text(calendarStatusLabel)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if coordinator.calendarService.authorizationState != .authorized {
+                            Button("Grant Calendar Access") {
+                                coordinator.calendarService.requestAccess()
+                            }
+                        } else {
+                            Button("Refresh Events") {
+                                coordinator.calendarService.refresh()
+                            }
+                        }
+                    }
+
+                    Divider()
+
                     Stepper(
-                        "5-Hour Window Budget: \(TelemetryFormatter.formatTokenCount(settings.aiFiveHourTokenBudget)) tokens",
+                        "5-Hour AI Budget: \(TelemetryFormatter.formatTokenCount(settings.aiFiveHourTokenBudget)) tokens",
                         value: $settings.aiFiveHourTokenBudget,
                         in: 500_000...25_000_000,
                         step: 500_000
@@ -223,6 +321,29 @@ public struct SettingsView: View {
                 }
                 .padding(6)
             }
+        }
+    }
+
+    private var orderedAllTabs: [NotchTab] {
+        let enabled = settings.enabledTabs
+        let disabled = NotchTab.allCases.filter { !enabled.contains($0) }
+        return enabled + disabled
+    }
+
+    private var defaultOpenTabBinding: Binding<String> {
+        Binding(
+            get: { settings.defaultOpenTab?.rawValue ?? "last" },
+            set: { newVal in
+                settings.defaultOpenTab = (newVal == "last") ? nil : NotchTab(rawValue: newVal)
+            }
+        )
+    }
+
+    private var calendarStatusLabel: String {
+        switch coordinator.calendarService.authorizationState {
+        case .authorized: return "Connected to Apple Calendar"
+        case .notDetermined: return "Permission not requested yet"
+        case .denied: return "Denied in System Settings › Privacy & Security › Calendars"
         }
     }
 

@@ -20,6 +20,10 @@ A standalone, 100% original native macOS Dynamic Island & notch utility built in
   - Live track metadata, album art, 120Hz equalizer indicator, and Play/Pause/Previous/Next controls for Apple Music and Spotify when running.
 - **Embedded Interactive Terminal**
   - Native PTY-backed `zsh` console inside the notch with ANSI color rendering, command history (`↑`/`↓`), quick command chips (`git status`, `pwd`, `^C`), copy, and clear.
+- **Calendar & Schedule**
+  - Compact month calendar grid with event markers and daily agenda powered by EventKit (`CalendarService`).
+- **Customizable Notch Modules**
+  - Enable, disable, reorder notch window tabs, and set your default open tab directly in **Settings › Modules**.
 - **Focus Timer, Keep Awake & Clean Screen**
   - Built-in countdown timer presets (`5m`, `15m`, `25m`, `45m`) with collapsed-wing countdown, native `IOPMAssertion` Keep Awake, and Clean Screen wipe overlay.
 - **Calm Native Settings & Welcome Guide**

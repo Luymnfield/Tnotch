@@ -276,3 +276,61 @@ final class TerminalEngineTests: XCTestCase {
         XCTAssertTrue(demo.allOutputText().contains("Tnotch.app"))
     }
 }
+
+final class CalendarAndSettingsTests: XCTestCase {
+    func testMonthGridMarksTodayAndEventDates() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dec16 = cal.date(from: DateComponents(year: 2026, month: 12, day: 16))!
+        let dec20Comps = DateComponents(year: 2026, month: 12, day: 20)
+
+        let days = CalendarGridBuilder.buildMonthGrid(
+            for: dec16,
+            today: dec16,
+            eventDates: [dec20Comps],
+            calendar: cal
+        )
+
+        XCTAssertTrue(days.count == 35 || days.count == 42)
+        let todayCells = days.filter(\.isToday)
+        XCTAssertEqual(todayCells.count, 1)
+        XCTAssertEqual(todayCells.first?.dayNumber, 16)
+
+        let eventCells = days.filter(\.hasEvents)
+        XCTAssertEqual(eventCells.count, 1)
+        XCTAssertEqual(eventCells.first?.dayNumber, 20)
+    }
+
+    @MainActor
+    func testCustomizableNotchModulesSettings() {
+        let suite = "com.toolula.tnotch.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let settings = TnotchSettings(defaults: defaults)
+
+        XCTAssertEqual(settings.enabledTabs, NotchTab.allCases)
+        XCTAssertTrue(settings.isTabEnabled(.calendar))
+
+        // Disable terminal & verify persistence
+        settings.setTab(.terminal, enabled: false)
+        XCTAssertFalse(settings.isTabEnabled(.terminal))
+
+        let reloaded = TnotchSettings(defaults: defaults)
+        XCTAssertFalse(reloaded.isTabEnabled(.terminal))
+
+        // Reorder Calendar earlier
+        let calIndexBefore = settings.enabledTabs.firstIndex(of: .calendar)!
+        settings.moveTab(.calendar, offset: -1)
+        XCTAssertEqual(settings.enabledTabs.firstIndex(of: .calendar), calIndexBefore - 1)
+
+        // Cannot disable the very last remaining tab
+        for tab in NotchTab.allCases where tab != .overview {
+            settings.setTab(tab, enabled: false)
+        }
+        XCTAssertEqual(settings.enabledTabs, [.overview])
+        settings.setTab(.overview, enabled: false)
+        XCTAssertEqual(settings.enabledTabs, [.overview])
+
+        settings.resetModulesToDefault()
+        XCTAssertEqual(settings.enabledTabs, NotchTab.allCases)
+    }
+}
