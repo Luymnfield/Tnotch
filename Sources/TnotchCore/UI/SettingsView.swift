@@ -439,6 +439,11 @@ public struct SettingsView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
+            if let url = URL(string: "https://toolula.com/") {
+                Link("toolula.com · https://toolula.com/", destination: url)
+                    .font(.callout)
+            }
+
             Text("100% original clean-room Swift & SwiftUI implementation licensed under Apache-2.0. Built for effortless notch telemetry, AI usage tracking, file staging, media & synced lyrics, clipboard, calendar, terminal, and focus utilities.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
