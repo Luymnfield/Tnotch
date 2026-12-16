@@ -212,7 +212,7 @@ public final class NotchCoordinator: ObservableObject {
         }
 
         let wingWidths = computeDesiredWingWidths()
-        let expandedSize = CGSize(width: 716, height: 256)
+        let expandedSize = CGSize(width: 724, height: 274)
         metrics = NotchGeometryCalculator.calculate(
             for: displayInput,
             style: settings.layoutStyle,

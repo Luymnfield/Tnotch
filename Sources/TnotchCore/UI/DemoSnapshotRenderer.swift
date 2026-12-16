@@ -93,15 +93,24 @@ private struct DemoDesktopBackdrop: View {
             // Notch view itself
             NotchRootView(coordinator: coordinator)
 
-            // Subtle camera lens ring indicator on notched simulations to verify zero UI overlap
+            // Simulated hardware notch silhouette on notched displays to verify 100% zero overlap
             if coordinator.metrics.hasHardwareNotch {
-                Circle()
-                    .fill(Color(red: 0.05, green: 0.10, blue: 0.16))
-                    .overlay(
-                        Circle().stroke(Color.white.opacity(0.14), lineWidth: 0.8)
-                    )
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 14)
+                ZStack(alignment: .center) {
+                    NotchSilhouetteShape(topEarRadius: 6, bottomCornerRadius: 10, isTopFlush: true)
+                        .fill(Color.black)
+                        .overlay(
+                            NotchSilhouetteShape(topEarRadius: 6, bottomCornerRadius: 10, isTopFlush: true)
+                                .stroke(Color.white.opacity(0.12), lineWidth: 0.7)
+                        )
+                        .frame(width: coordinator.metrics.cameraCoreWidth, height: coordinator.metrics.collapsedHeight)
+
+                    Circle()
+                        .fill(Color(red: 0.05, green: 0.10, blue: 0.16))
+                        .overlay(
+                            Circle().stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+                        )
+                        .frame(width: 8, height: 8)
+                }
             }
         }
         .frame(width: width, height: height, alignment: .top)

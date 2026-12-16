@@ -44,7 +44,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var symbolName: String {
         switch self {
-        case .overview: return "sparkles"
+        case .overview: return "house.fill"
         case .system: return "cpu"
         case .aiUsage: return "brain.head.profile"
         case .shelf: return "tray.and.arrow.down.fill"

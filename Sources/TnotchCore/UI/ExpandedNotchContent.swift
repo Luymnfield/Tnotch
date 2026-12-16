@@ -97,8 +97,9 @@ public struct ExpandedNotchContent: View {
     }
 
     public var body: some View {
-        VStack(spacing: 10) {
-            headerBar
+        VStack(spacing: 8) {
+            topEarRow
+            fullWidthTabStrip
             tabBody
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(coordinator.activeTab)
@@ -112,65 +113,43 @@ public struct ExpandedNotchContent: View {
         .animation(coordinator.tabSwitchAnimation, value: coordinator.activeTab)
     }
 
-    private var headerBar: some View {
-        let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? max(70, coordinator.metrics.cameraCoreWidth - 108) : 12
+    /// Top ear row flanking the physical camera housing — strictly respects full `cameraCoreWidth`.
+    private var topEarRow: some View {
+        let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? (coordinator.metrics.cameraCoreWidth + 12) : 16
+        let earHeight = max(28, coordinator.metrics.collapsedHeight - 4)
         return HStack(spacing: 0) {
-            // Left header: customizable fluid tab switcher
-            HStack(spacing: 2) {
-                ForEach(settings.enabledTabs) { tab in
-                    let isSelected = coordinator.activeTab == tab
-                    Button {
-                        withAnimation(coordinator.tabSwitchAnimation) {
-                            coordinator.activeTab = tab
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: tab.symbolName)
-                                .font(.system(size: 10.5, weight: .semibold))
-                            if isSelected {
-                                Text(compactTabLabel(tab))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                            }
-                        }
-                        .padding(.horizontal, isSelected ? 8 : 5.5)
-                        .padding(.vertical, 4.5)
-                        .foregroundStyle(isSelected ? .white : .white.opacity(0.54))
-                        .background {
-                            if isSelected {
-                                Capsule(style: .continuous)
-                                    .fill(Color.white.opacity(0.17))
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.6)
-                                    )
-                                    .matchedGeometryEffect(id: "ActiveTabPill", in: tabNamespace)
-                            }
-                        }
-                    }
-                    .buttonStyle(TnotchSpringButtonStyle())
-                    .help(tab.title)
-                }
+            // Left ear: Tnotch identity + live status
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(TnotchPalette.sage.opacity(0.9))
+                    .frame(width: 6, height: 6)
+                Text("Tnotch")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.90))
+                Text("·")
+                    .foregroundStyle(.white.opacity(0.32))
+                Text(coordinator.activeTab.title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.56))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Center camera clearance
+            // Full hardware camera housing clearance — never overlapped
             Spacer()
                 .frame(width: cameraSpacerWidth)
 
-            // Right header: Timer chip, Keep Awake, Pin, Settings
+            // Right ear: Timer chip, Keep Awake, Pin, Settings
             HStack(spacing: 6) {
-                if utilities.isTimerActive {
+                if let countdown = utilities.activeWingCountdown {
                     Button {
                         withAnimation(coordinator.tabSwitchAnimation) {
                             coordinator.activeTab = .timer
                         }
                     } label: {
                         HStack(spacing: 3.5) {
-                            Image(systemName: "timer")
+                            Image(systemName: countdown.fromClockApp ? "clock.fill" : "timer")
                                 .font(.system(size: 9.5, weight: .semibold))
-                            Text(TelemetryFormatter.formatCountdown(utilities.timerRemainingSeconds))
+                            Text(TelemetryFormatter.formatCountdown(countdown.seconds))
                                 .font(.system(size: 10, weight: .semibold))
                                 .monospacedDigit()
                         }
@@ -225,7 +204,50 @@ public struct ExpandedNotchContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(height: max(28, coordinator.metrics.collapsedHeight - 4))
+        .frame(height: earHeight)
+    }
+
+    /// Full-width tab switcher positioned cleanly below the hardware notch safe zone.
+    private var fullWidthTabStrip: some View {
+        HStack(spacing: 4) {
+            ForEach(settings.enabledTabs) { tab in
+                let isSelected = coordinator.activeTab == tab
+                Button {
+                    withAnimation(coordinator.tabSwitchAnimation) {
+                        coordinator.activeTab = tab
+                    }
+                } label: {
+                    HStack(spacing: 4.5) {
+                        Image(systemName: tab.symbolName)
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(compactTabLabel(tab))
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, 8.5)
+                    .padding(.vertical, 4.5)
+                    .frame(maxWidth: settings.enabledTabs.count <= 6 ? .infinity : nil)
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.54))
+                    .background {
+                        if isSelected {
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.15))
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                                )
+                                .matchedGeometryEffect(id: "ActiveTabPill", in: tabNamespace)
+                        }
+                    }
+                }
+                .buttonStyle(TnotchSpringButtonStyle())
+                .help(tab.title)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity)
+        .background(Color.white.opacity(0.04), in: Capsule(style: .continuous))
     }
 
     private func compactTabLabel(_ tab: NotchTab) -> String {
