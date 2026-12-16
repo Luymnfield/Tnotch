@@ -534,7 +534,18 @@ struct CollapsedNotchContent: View {
                 case .smart:
                     if mediaController.state.hasTrack {
                         HStack(spacing: 6) {
-                            if wideRight, let weather = weatherService.snapshot {
+                            if wideRight, let bat = systemMonitor.snapshot.batteryPercent {
+                                HStack(spacing: 2.5) {
+                                    Image(systemName: batterySymbol(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(batteryTint(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
+                                    Text("\(bat)%")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.78))
+                                }
+                                .lineLimit(1)
+                            } else if wideRight, let weather = weatherService.snapshot {
                                 HStack(spacing: 2.5) {
                                     Image(systemName: weather.symbolName)
                                         .font(.system(size: 9))

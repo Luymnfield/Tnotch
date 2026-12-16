@@ -615,4 +615,17 @@ final class AtollParityFeaturesTests: XCTestCase {
         let cost = AIUsageCostEstimator.estimateUSD(inputTokens: 1_000_000, outputTokens: 100_000, cachedTokens: 1_000_000, model: "claude-sonnet")
         XCTAssertGreaterThan(cost, 4.0)
     }
+
+    @MainActor
+    func testBluetoothMonitorAndBatterySummary() {
+        let hud = SystemHUDService()
+        let bt = BluetoothDeviceMonitor.demo(hudService: hud)
+        XCTAssertTrue(bt.isBluetoothPoweredOn)
+        XCTAssertEqual(bt.connectedDevicesCount, 2)
+        XCTAssertEqual(bt.devices.first?.batterySummary, "L 88% · R 86% · C 95%")
+
+        bt.toggleBluetoothPower()
+        XCTAssertFalse(bt.isBluetoothPoweredOn)
+        XCTAssertEqual(hud.activeHUD?.title, "Bluetooth Off")
+    }
 }

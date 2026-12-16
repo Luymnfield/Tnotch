@@ -99,8 +99,8 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
             if statusItem == nil {
                 let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
                 if let button = item.button {
-                    button.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Tnotch")
-                    button.image?.isTemplate = true
+                    button.image = Self.makeMenuBarTIcon()
+                    button.toolTip = "Tnotch"
                 }
                 item.menu = buildStatusMenu()
                 statusItem = item
@@ -118,6 +118,10 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
         let toggle = NSMenuItem(title: "Toggle Tnotch", action: #selector(toggleNotchAction), keyEquivalent: "t")
         toggle.target = self
         menu.addItem(toggle)
+
+        let btItem = NSMenuItem(title: "Toggle Bluetooth", action: #selector(toggleBluetoothAction), keyEquivalent: "b")
+        btItem.target = self
+        menu.addItem(btItem)
 
         let clipItem = NSMenuItem(title: "Clipboard at Pointer", action: #selector(openClipboardPointerAction), keyEquivalent: "v")
         clipItem.target = self
@@ -157,6 +161,42 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleNotchAction() {
         coordinator.toggleExpanded()
+    }
+
+    @objc private func toggleBluetoothAction() {
+        coordinator.bluetoothMonitor.toggleBluetoothPower()
+    }
+
+    private static func makeMenuBarTIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            let combined = NSBezierPath()
+            // Top horizontal pill crossbar (inspired by Tnotch hardware notch 'T' mark)
+            let topBar = NSBezierPath(
+                roundedRect: NSRect(x: 2.2, y: 11.4, width: 13.6, height: 4.0),
+                xRadius: 2.0,
+                yRadius: 2.0
+            )
+            // Vertical rounded stem
+            let stem = NSBezierPath(
+                roundedRect: NSRect(x: 7.0, y: 2.5, width: 4.0, height: 11.8),
+                xRadius: 2.0,
+                yRadius: 2.0
+            )
+            // Subtle pinhole camera dot on the crossbar using even-odd cutout
+            let dot = NSBezierPath(ovalIn: NSRect(x: 4.1, y: 12.7, width: 1.4, height: 1.4))
+
+            combined.append(topBar)
+            combined.append(stem)
+            combined.append(dot)
+            combined.windingRule = .evenOdd
+
+            NSColor.black.setFill()
+            combined.fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
     }
 
     @objc private func openClipboardPointerAction() {

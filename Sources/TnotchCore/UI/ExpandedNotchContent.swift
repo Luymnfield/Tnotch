@@ -77,8 +77,10 @@ public struct ExpandedNotchContent: View {
     @ObservedObject private var clipboardManager: ClipboardManager
     @ObservedObject private var terminalService: TerminalSessionService
     @ObservedObject private var hudService: SystemHUDService
+    @ObservedObject private var bluetoothMonitor: BluetoothDeviceMonitor
     @ObservedObject private var audioMixer: AudioMixerService
     @ObservedObject private var utilities: UtilitiesManager
+    @State private var showBluetoothPopover = false
     @Namespace private var tabNamespace
 
     public init(coordinator: NotchCoordinator) {
@@ -92,6 +94,7 @@ public struct ExpandedNotchContent: View {
         self.clipboardManager = coordinator.clipboardManager
         self.terminalService = coordinator.terminalService
         self.hudService = coordinator.hudService
+        self.bluetoothMonitor = coordinator.bluetoothMonitor
         self.audioMixer = coordinator.audioMixer
         self.utilities = coordinator.utilities
     }
@@ -118,7 +121,7 @@ public struct ExpandedNotchContent: View {
         let cameraSpacerWidth: CGFloat = coordinator.metrics.hasHardwareNotch ? (coordinator.metrics.cameraCoreWidth + 12) : 16
         let earHeight = max(28, coordinator.metrics.collapsedHeight - 4)
         return HStack(spacing: 0) {
-            // Left ear: Tnotch identity + live status
+            // Left ear: Tnotch identity + live status + Battery % pill
             HStack(spacing: 7) {
                 Circle()
                     .fill(TnotchPalette.sage.opacity(0.9))
@@ -131,6 +134,29 @@ public struct ExpandedNotchContent: View {
                 Text(coordinator.activeTab.title)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.56))
+
+                if let bat = systemMonitor.snapshot.batteryPercent {
+                    Button {
+                        withAnimation(coordinator.tabSwitchAnimation) {
+                            coordinator.activeTab = .system
+                        }
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: systemMonitor.snapshot.isCharging ? "battery.100percent.bolt" : (bat <= 20 ? "battery.25percent" : "battery.100percent"))
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(systemMonitor.snapshot.isCharging ? TnotchPalette.sage : (bat <= 20 ? TnotchPalette.amber : .white.opacity(0.76)))
+                            Text("\(bat)%")
+                                .font(.system(size: 10, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.88))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(Color.white.opacity(0.075), in: Capsule())
+                    }
+                    .buttonStyle(TnotchSpringButtonStyle())
+                    .help(systemMonitor.snapshot.isCharging ? "Charging · \(bat)%" : "Battery · \(bat)%")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -138,8 +164,8 @@ public struct ExpandedNotchContent: View {
             Spacer()
                 .frame(width: cameraSpacerWidth)
 
-            // Right ear: Timer chip, Keep Awake, Pin, Settings
-            HStack(spacing: 6) {
+            // Right ear: Timer chip, Bluetooth, Keep Awake, Pin, Settings
+            HStack(spacing: 5.5) {
                 if let countdown = utilities.activeWingCountdown {
                     Button {
                         withAnimation(coordinator.tabSwitchAnimation) {
@@ -154,12 +180,40 @@ public struct ExpandedNotchContent: View {
                                 .monospacedDigit()
                         }
                         .foregroundStyle(TnotchPalette.amber)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
                         .background(TnotchPalette.amber.opacity(0.12), in: Capsule())
                         .overlay(Capsule().strokeBorder(TnotchPalette.amber.opacity(0.22), lineWidth: 0.6))
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
+                }
+
+                Button {
+                    if !coordinator.isDemoMode {
+                        bluetoothMonitor.refreshDevices()
+                    }
+                    showBluetoothPopover.toggle()
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: bluetoothMonitor.isBluetoothPoweredOn ? "dot.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                            .font(.system(size: 10, weight: .semibold))
+                        if bluetoothMonitor.isBluetoothPoweredOn && bluetoothMonitor.connectedDevicesCount > 0 {
+                            Text("\(bluetoothMonitor.connectedDevicesCount)")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .monospacedDigit()
+                        }
+                    }
+                    .foregroundStyle(bluetoothMonitor.isBluetoothPoweredOn ? TnotchPalette.ice : .white.opacity(0.52))
+                    .padding(.horizontal, 7)
+                    .frame(height: 24)
+                    .background(
+                        Capsule().fill(bluetoothMonitor.isBluetoothPoweredOn ? TnotchPalette.ice.opacity(0.14) : Color.white.opacity(0.075))
+                    )
+                }
+                .buttonStyle(TnotchSpringButtonStyle())
+                .help(bluetoothMonitor.isBluetoothPoweredOn ? "Bluetooth On — Click to manage" : "Bluetooth Off — Click to turn on")
+                .popover(isPresented: $showBluetoothPopover, arrowEdge: .bottom) {
+                    bluetoothControlPopover
                 }
 
                 Button {
@@ -205,6 +259,103 @@ public struct ExpandedNotchContent: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: earHeight)
+    }
+
+    private var bluetoothControlPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(
+                    bluetoothMonitor.isBluetoothPoweredOn ? "Bluetooth On" : "Bluetooth Off",
+                    systemImage: bluetoothMonitor.isBluetoothPoweredOn ? "dot.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash"
+                )
+                .font(.system(size: 12.5, weight: .semibold))
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { bluetoothMonitor.isBluetoothPoweredOn },
+                    set: { bluetoothMonitor.setBluetoothPower($0) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+
+            if let bat = systemMonitor.snapshot.batteryPercent {
+                HStack(spacing: 6) {
+                    Image(systemName: systemMonitor.snapshot.isCharging ? "battery.100percent.bolt" : "battery.100percent")
+                        .foregroundStyle(systemMonitor.snapshot.isCharging ? .green : .secondary)
+                    Text("This Mac Battery: \(bat)%")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                    if let watts = systemMonitor.snapshot.systemPowerWatts {
+                        Text("(\(TelemetryFormatter.formatWatts(watts)))")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Divider()
+
+            if !bluetoothMonitor.isBluetoothPoweredOn {
+                Text("Turn on Bluetooth to connect your headphones or peripherals.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if bluetoothMonitor.devices.isEmpty {
+                Text("No paired Bluetooth devices found.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(bluetoothMonitor.devices.prefix(6)) { dev in
+                        HStack(spacing: 8) {
+                            Image(systemName: dev.symbolName)
+                                .font(.system(size: 12))
+                                .foregroundStyle(dev.isConnected ? .blue : .secondary)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(dev.name)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .lineLimit(1)
+                                if let batStr = dev.batterySummary {
+                                    Text(batStr)
+                                        .font(.system(size: 10))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text(dev.isConnected ? "Connected" : "Paired")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button(dev.isConnected ? "Disconnect" : "Connect") {
+                                bluetoothMonitor.toggleConnection(for: dev)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Button("Bluetooth Settings…") {
+                    bluetoothMonitor.openSystemBluetoothSettings()
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                Spacer()
+                Button("Refresh") {
+                    bluetoothMonitor.refreshDevices()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
+        }
+        .padding(12)
+        .frame(width: 265)
     }
 
     /// Full-width tab switcher positioned cleanly below the hardware notch safe zone.

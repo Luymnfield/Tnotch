@@ -87,6 +87,7 @@ public final class NotchCoordinator: ObservableObject {
         terminalService: TerminalSessionService? = nil,
         utilities: UtilitiesManager? = nil,
         hudService: SystemHUDService? = nil,
+        bluetoothMonitor: BluetoothDeviceMonitor? = nil,
         audioMixer: AudioMixerService? = nil,
         weatherService: WeatherService? = nil,
         privacyMonitor: PrivacyMonitorService? = nil,
@@ -114,7 +115,7 @@ public final class NotchCoordinator: ObservableObject {
         self.terminalService = terminalService ?? TerminalSessionService()
         self.utilities = utilities ?? UtilitiesManager()
         self.hudService = resolvedHUD
-        self.bluetoothMonitor = BluetoothDeviceMonitor(hudService: resolvedHUD)
+        self.bluetoothMonitor = bluetoothMonitor ?? BluetoothDeviceMonitor(hudService: resolvedHUD)
         self.audioMixer = audioMixer ?? AudioMixerService()
         self.weatherService = weatherService ?? WeatherService()
         self.lockScreenManager = LockScreenManager()
@@ -193,6 +194,7 @@ public final class NotchCoordinator: ObservableObject {
             )
         }
 
+        let resolvedHUD = SystemHUDService.demo(hud: hudKind)
         let coordinator = NotchCoordinator(
             settings: settings,
             systemMonitor: .demo(),
@@ -203,7 +205,8 @@ public final class NotchCoordinator: ObservableObject {
             clipboardManager: .demo(),
             terminalService: .demo(),
             utilities: .demo(),
-            hudService: .demo(hud: hudKind),
+            hudService: resolvedHUD,
+            bluetoothMonitor: .demo(hudService: resolvedHUD),
             audioMixer: .demo(),
             weatherService: .demo(),
             privacyMonitor: .demo(),
@@ -416,6 +419,9 @@ public final class NotchCoordinator: ObservableObject {
         }
         withAnimation(notchAnimation) {
             isExpanded = true
+        }
+        if !isDemoMode {
+            bluetoothMonitor.refreshDevices()
         }
     }
 
