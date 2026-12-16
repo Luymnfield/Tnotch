@@ -1,0 +1,242 @@
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import TnotchCore
+
+final class NotchGeometryTests: XCTestCase {
+    func testNotchedMacBookProGeometry() {
+        let display = DisplayGeometryInput(
+            displayID: 1,
+            localizedName: "Built-in Liquid Retina XDR",
+            screenFrame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1079),
+            auxiliaryTopLeftArea: CGRect(x: 0, y: 1079, width: 764, height: 38),
+            auxiliaryTopRightArea: CGRect(x: 964, y: 1079, width: 764, height: 38)
+        )
+
+        XCTAssertTrue(display.hasHardwareNotch)
+        XCTAssertEqual(display.hardwareNotchWidth, 200, accuracy: 0.5)
+        XCTAssertEqual(display.hardwareNotchHeight, 38, accuracy: 0.5)
+
+        let metrics = NotchGeometryCalculator.calculate(
+            for: display,
+            style: .standard,
+            leftWingContentWidth: 110,
+            rightWingContentWidth: 110,
+            externalTopMargin: 8
+        )
+
+        XCTAssertTrue(metrics.hasHardwareNotch)
+        XCTAssertTrue(metrics.isTopFlush)
+        XCTAssertEqual(metrics.topMargin, 0)
+        XCTAssertEqual(metrics.cameraCoreWidth, 200, accuracy: 0.5)
+        XCTAssertEqual(metrics.collapsedFrame.maxY, display.screenFrame.maxY, accuracy: 0.5)
+        XCTAssertEqual(metrics.collapsedFrame.midX, display.screenFrame.midX, accuracy: 1.0)
+        XCTAssertGreaterThan(metrics.collapsedWidth, metrics.cameraCoreWidth + 160)
+        XCTAssertEqual(metrics.expandedFrame.maxY, display.screenFrame.maxY, accuracy: 0.5)
+        XCTAssertTrue(metrics.containerWindowFrame.contains(metrics.expandedFrame))
+    }
+
+    func testNonNotchedExternalDisplayFallback() {
+        let external = DisplayGeometryInput(
+            displayID: 2,
+            localizedName: "Studio Display",
+            screenFrame: CGRect(x: 1728, y: 0, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: 1728, y: 0, width: 2560, height: 1415),
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil
+        )
+
+        XCTAssertFalse(external.hasHardwareNotch)
+
+        let metrics = NotchGeometryCalculator.calculate(
+            for: external,
+            style: .minimalistic,
+            externalTopMargin: 6
+        )
+
+        XCTAssertFalse(metrics.hasHardwareNotch)
+        XCTAssertFalse(metrics.isTopFlush)
+        XCTAssertEqual(metrics.topMargin, 6)
+        XCTAssertEqual(metrics.collapsedFrame.maxY, external.screenFrame.maxY - 6, accuracy: 0.5)
+        XCTAssertEqual(metrics.collapsedFrame.midX, external.screenFrame.midX, accuracy: 1.0)
+        XCTAssertEqual(metrics.collapsedHeight, 30)
+
+        // Clamps negative or excessive top margin cleanly to [0, 12]
+        let clampedZero = NotchGeometryCalculator.calculate(for: external, externalTopMargin: -10)
+        XCTAssertEqual(clampedZero.topMargin, 0)
+        XCTAssertTrue(clampedZero.isTopFlush)
+
+        let clampedMax = NotchGeometryCalculator.calculate(for: external, externalTopMargin: 40)
+        XCTAssertEqual(clampedMax.topMargin, 12)
+    }
+
+    func testNarrowScreenClampsExpandedWidth() {
+        let narrow = DisplayGeometryInput(
+            displayID: 3,
+            localizedName: "Compact Display",
+            screenFrame: CGRect(x: 0, y: 0, width: 520, height: 600),
+            visibleFrame: CGRect(x: 0, y: 0, width: 520, height: 575),
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil
+        )
+
+        let metrics = NotchGeometryCalculator.calculate(
+            for: narrow,
+            expandedSize: CGSize(width: 644, height: 234)
+        )
+
+        XCTAssertLessThanOrEqual(metrics.expandedWidth, 520 - 32)
+    }
+}
+
+final class TelemetryFormatterTests: XCTestCase {
+    func testPercentagesAndRates() {
+        XCTAssertEqual(TelemetryFormatter.formatPercent(28.6), "29%")
+        XCTAssertEqual(TelemetryFormatter.formatPercent(-4), "0%")
+        XCTAssertEqual(TelemetryFormatter.formatPercent(120), "100%")
+
+        XCTAssertEqual(TelemetryFormatter.formatBytesPerSecond(512), "512 B/s")
+        XCTAssertEqual(TelemetryFormatter.formatBytesPerSecond(15_360), "15 KB/s")
+        XCTAssertEqual(TelemetryFormatter.formatBytesPerSecond(4_820_000), "4.6 MB/s")
+        XCTAssertEqual(TelemetryFormatter.formatCompactSpeed(4_820_000), "4.6M")
+    }
+
+    func testTokensStorageAndCountdowns() {
+        XCTAssertEqual(TelemetryFormatter.formatTokenCount(850), "850")
+        XCTAssertEqual(TelemetryFormatter.formatTokenCount(145_000), "145.0K")
+        XCTAssertEqual(TelemetryFormatter.formatTokenCount(1_650_000), "1.65M")
+
+        XCTAssertEqual(TelemetryFormatter.formatGigabytes(500_000_000_000), "500 GB")
+        XCTAssertEqual(TelemetryFormatter.formatGigabytes(1_500_000_000_000), "1.50 TB")
+
+        XCTAssertEqual(TelemetryFormatter.formatCountdown(45), "00:45")
+        XCTAssertEqual(TelemetryFormatter.formatCountdown(14 * 60 + 28), "14:28")
+        XCTAssertEqual(TelemetryFormatter.formatCountdown(3 * 3600 + 42 * 60), "3h 42m")
+        XCTAssertEqual(TelemetryFormatter.formatWatts(18.4), "18W")
+        XCTAssertEqual(TelemetryFormatter.formatWatts(6.4), "6.4W")
+    }
+}
+
+@MainActor
+final class FileShelfStoreTests: XCTestCase {
+    func testAddDeduplicateRemoveClearAndPersist() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("TnotchShelfTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileA = tempDir.appendingPathComponent("alpha.txt")
+        let fileB = tempDir.appendingPathComponent("beta.png")
+        try Data("hello world".utf8).write(to: fileA)
+        try Data(repeating: 0xAA, count: 2048).write(to: fileB)
+
+        let storeURL = tempDir.appendingPathComponent("shelf.json")
+        let store = FileShelfStore(storageURL: storeURL, loadExisting: false)
+
+        XCTAssertEqual(store.addFiles([fileA, fileB, fileA]), 2)
+        XCTAssertEqual(store.items.count, 2)
+        XCTAssertEqual(store.items.first?.name, "beta.png")
+        XCTAssertEqual(store.items.first?.fileSizeBytes, 2048)
+
+        // Reload from disk
+        let reloaded = FileShelfStore(storageURL: storeURL, loadExisting: true)
+        XCTAssertEqual(reloaded.items.count, 2)
+
+        if let first = reloaded.items.first {
+            reloaded.remove(first)
+        }
+        XCTAssertEqual(reloaded.items.count, 1)
+
+        reloaded.clear()
+        XCTAssertTrue(reloaded.items.isEmpty)
+
+        let afterClear = FileShelfStore(storageURL: storeURL, loadExisting: true)
+        XCTAssertTrue(afterClear.items.isEmpty)
+    }
+}
+
+final class AIUsageParserTests: XCTestCase {
+    func testParseClaudeCodexOrcaGeminiAndAggregateFiveHourWindow() {
+        let now = AIUsageLogParser.parseDate("2026-12-16T20:00:00Z")!
+
+        let claudeJSONL = """
+        {"timestamp":"2026-12-16T18:00:00.000Z","message":{"model":"claude-opus-5-5","usage":{"input_tokens":100,"output_tokens":400,"cache_creation_input_tokens":1000,"cache_read_input_tokens":2500}}}
+        {"timestamp":"2026-12-16T10:00:00.000Z","message":{"model":"claude-opus-5-5","usage":{"input_tokens":50,"output_tokens":150}}}
+        """
+        let claudeEvents = AIUsageLogParser.parseClaudeJSONL(claudeJSONL)
+        XCTAssertEqual(claudeEvents.count, 2)
+        XCTAssertEqual(claudeEvents[0].totalTokens, 4000)
+        XCTAssertEqual(claudeEvents[1].totalTokens, 200)
+
+        let codexJSONL = """
+        {"timestamp":"2026-12-16T19:00:00Z","type":"session_meta","payload":{"model":"gpt-5.3-codex"}}
+        {"timestamp":"2026-12-16T19:05:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":200,"cached_input_tokens":800,"output_tokens":150,"total_tokens":1150}}}}
+        """
+        let codexEvents = AIUsageLogParser.parseCodexJSONL(codexJSONL)
+        XCTAssertEqual(codexEvents.count, 1)
+        XCTAssertEqual(codexEvents[0].model, "gpt-5.3-codex")
+        XCTAssertEqual(codexEvents[0].totalTokens, 1150)
+
+        let orcaJSONL = """
+        {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-12-16T19:30:00Z","model":"gemini-4-hydrogen-high","input_tokens":5000,"cache_read_tokens":2000,"output_tokens":500}
+        """
+        let orcaEvents = AIUsageLogParser.parseOrcaTranscriptJSONL(orcaJSONL)
+        XCTAssertEqual(orcaEvents.count, 1)
+        XCTAssertEqual(orcaEvents[0].totalTokens, 7500)
+
+        let geminiJSON = """
+        {"timestamp":"2026-12-16T17:00:00Z","model":"gemini-3-pro","usageMetadata":{"promptTokenCount":300,"candidatesTokenCount":120,"cachedContentTokenCount":80}}
+        """.data(using: .utf8)!
+        let geminiEvents = AIUsageLogParser.parseGeminiSessionJSON(geminiJSON)
+        XCTAssertEqual(geminiEvents.count, 1)
+        XCTAssertEqual(geminiEvents[0].totalTokens, 500)
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let allEvents = claudeEvents + codexEvents + orcaEvents + geminiEvents
+        let snapshot = AIUsageLogParser.aggregate(events: allEvents, now: now, calendar: utcCal, fiveHourBudget: 100_000)
+
+        XCTAssertEqual(snapshot.totalTodayTokens, 4000 + 200 + 1150 + 7500 + 500)
+        // 10:00Z Claude event (200) is outside 5h window (15:00Z..20:00Z)
+        XCTAssertEqual(snapshot.totalFiveHourTokens, 4000 + 1150 + 7500 + 500)
+
+        let claudeSummary = snapshot.providers.first { $0.provider == .claude }
+        XCTAssertEqual(claudeSummary?.todayTokens, 4200)
+        XCTAssertEqual(claudeSummary?.fiveHourTokens, 4000)
+        // Earliest in-window Claude event is at 18:00Z -> resets at 23:00Z (3h from 20:00Z)
+        XCTAssertEqual(claudeSummary?.fiveHourWindowResetIn ?? -1, 3 * 3600, accuracy: 1.0)
+    }
+}
+
+@MainActor
+final class UtilitiesManagerTests: XCTestCase {
+    func testTimerLifecycle() {
+        let mgr = UtilitiesManager()
+        mgr.startTimer(seconds: 120, label: "Sprint")
+        XCTAssertTrue(mgr.isTimerActive)
+        XCTAssertTrue(mgr.isTimerRunning)
+        XCTAssertEqual(mgr.timerRemainingSeconds, 120)
+
+        mgr.tick(elapsed: 30)
+        XCTAssertEqual(mgr.timerRemainingSeconds, 90)
+
+        mgr.addMinute()
+        XCTAssertEqual(mgr.timerRemainingSeconds, 150)
+
+        mgr.toggleTimerPause()
+        XCTAssertFalse(mgr.isTimerRunning)
+
+        mgr.tick(elapsed: 10)
+        XCTAssertEqual(mgr.timerRemainingSeconds, 150)
+
+        mgr.toggleTimerPause()
+        mgr.tick(elapsed: 150)
+        XCTAssertEqual(mgr.timerRemainingSeconds, 0)
+        XCTAssertTrue(mgr.isTimerCompleted)
+        XCTAssertFalse(mgr.isTimerRunning)
+
+        mgr.resetTimer()
+        XCTAssertFalse(mgr.isTimerActive)
+        XCTAssertFalse(mgr.isTimerCompleted)
+    }
+}
