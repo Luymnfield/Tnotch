@@ -94,12 +94,6 @@ public struct NotchRootView: View {
                         isTopFlush: metrics.isTopFlush
                     )
                 )
-                .shadow(
-                    color: .black.opacity(coordinator.isExpanded ? 0.60 : (metrics.isTopFlush ? 0.0 : 0.36)),
-                    radius: coordinator.isExpanded ? 24 : 10,
-                    x: 0,
-                    y: coordinator.isExpanded ? 12 : 4
-                )
                 .contentShape(
                     NotchSilhouetteShape(
                         topEarRadius: earRadius,
