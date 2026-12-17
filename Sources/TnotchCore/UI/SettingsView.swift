@@ -671,7 +671,7 @@ public struct SettingsView: View {
 
             Text("Tnotch")
                 .font(.title.bold())
-            Text("Version 1.0.0 · Native macOS Dynamic Island Utility")
+            Text("Version 1.3.1 · Native macOS Dynamic Island Utility")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
