@@ -22,7 +22,7 @@ public final class FullscreenMonitorService: ObservableObject {
         self.isDemo = isDemo
     }
 
-    public func start(interval: TimeInterval = 2.0) {
+    public func start(interval: TimeInterval = 5.0) {
         guard !isDemo else { return }
         stop()
         refresh()

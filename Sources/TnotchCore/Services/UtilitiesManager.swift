@@ -104,11 +104,11 @@ public final class UtilitiesManager: ObservableObject {
         return max(0, min(1, 1.0 - (timerRemainingSeconds / timerTotalSeconds)))
     }
 
-    public func startClockMirroring() {
+    public func startClockMirroring(interval: TimeInterval = 5.0) {
         guard !isDemo else { return }
         clockPollTimer?.invalidate()
         refreshMirroredClockTimer()
-        clockPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        clockPollTimer = Timer.scheduledTimer(withTimeInterval: max(3.0, interval), repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshMirroredClockTimer()
             }

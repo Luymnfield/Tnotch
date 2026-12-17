@@ -32,7 +32,7 @@ public enum MediaPlayerSource: String, CaseIterable, Codable, Identifiable, Send
 
     public var supportsHeart: Bool {
         switch self {
-        case .appleMusic, .cider: return true
+        case .appleMusic, .spotify, .cider: return true
         default: return false
         }
     }
@@ -283,6 +283,9 @@ public final class MediaController: ObservableObject {
             switch src {
             case .appleMusic:
                 _ = Self.runAppleScript("tell application \"Music\" to set favorited of current track to \(nextFav ? "true" : "false")")
+            case .spotify:
+                let value = nextFav ? "true" : "false"
+                _ = Self.runAppleScript("tell application \"Spotify\" to set starred of current track to \(value)")
             case .cider:
                 await Self.sendCiderCommand(path: "/api/v1/playback/add-to-library", token: token)
             default:
@@ -575,7 +578,11 @@ public final class MediaController: ObservableObject {
                 set tAlbum to album of current track
                 set tDur to (duration of current track) / 1000.0
                 set tPos to player position
-                return pState & "||" & tName & "||" & tArtist & "||" & tAlbum & "||" & (tDur as string) & "||" & (tPos as string)
+                set tFav to false
+                try
+                    set tFav to starred of current track
+                end try
+                return pState & "||" & tName & "||" & tArtist & "||" & tAlbum & "||" & (tDur as string) & "||" & (tPos as string) & "||" & (tFav as string)
             on error
                 return "STOPPED"
             end try
@@ -593,7 +600,8 @@ public final class MediaController: ObservableObject {
             artist: parts[2],
             album: parts[3],
             elapsedSeconds: Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0,
-            durationSeconds: Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0
+            durationSeconds: Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0,
+            isFavorited: parts.count > 6 && parts[6].lowercased() == "true"
         )
     }
 

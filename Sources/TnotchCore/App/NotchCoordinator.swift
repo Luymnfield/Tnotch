@@ -48,6 +48,7 @@ public final class NotchCoordinator: ObservableObject {
                 audioMixer.refreshActiveAudioApps()
                 mediaController.refreshAirPlayRoutes()
             }
+            refreshActiveTabData()
         }
     }
     @Published public private(set) var displayInput: DisplayGeometryInput
@@ -232,28 +233,34 @@ public final class NotchCoordinator: ObservableObject {
         SoundFeedbackService.shared.isEnabled = settings.enableSoundFeedback
         clipboardManager.persistHistoryAcrossRestarts = settings.saveClipboardAcrossRestarts
 
-        systemMonitor.start(interval: 2.0)
-        aiMonitor.start(interval: 30.0, fiveHourBudget: settings.aiFiveHourTokenBudget)
-        mediaController.start(interval: 1.5)
-        calendarService.start(interval: 60.0)
-        clipboardManager.start(interval: 0.65)
-        utilities.startClockMirroring()
+        // These are background defaults. Views request an immediate refresh when opened,
+        // while idle sampling stays sparse to avoid constant disk and hardware polling.
+        systemMonitor.start(interval: 8.0)
+        aiMonitor.start(
+            interval: 900.0,
+            fiveHourBudget: settings.aiFiveHourTokenBudget,
+            scanIfStaleOnStart: false
+        )
+        mediaController.start(interval: 6.0)
+        calendarService.start(interval: 300.0)
+        clipboardManager.start(interval: 1.5)
+        utilities.startClockMirroring(interval: 5.0)
         weatherService.start(city: settings.weatherCity)
         localSend.startDiscovery()
         if settings.enableSystemHUDs {
-            hudService.start()
+            hudService.start(pollInterval: 2.5)
         }
         if settings.enableBluetoothHUD {
-            bluetoothMonitor.start()
+            bluetoothMonitor.start(interval: 15.0)
         }
         if settings.enablePrivacyIndicators {
-            privacyMonitor.start()
+            privacyMonitor.start(interval: 5.0)
         }
         if settings.enableDownloadActivity {
             downloadMonitor.start()
         }
         if settings.fullscreenHidePolicy != .never {
-            fullscreenMonitor.start()
+            fullscreenMonitor.start(interval: 5.0)
         }
         if settings.enableLocalRPC {
             rpcServer.start()
@@ -422,6 +429,7 @@ public final class NotchCoordinator: ObservableObject {
         }
         if !isDemoMode {
             bluetoothMonitor.refreshDevices()
+            refreshActiveTabData()
         }
     }
 
@@ -461,6 +469,22 @@ public final class NotchCoordinator: ObservableObject {
         }
         let speed = max(0.6, settings.animationSpeed)
         return .spring(response: 0.28 / speed, dampingFraction: 0.84, blendDuration: 0.05)
+    }
+
+    private func refreshActiveTabData() {
+        guard !isDemoMode else { return }
+        switch activeTab {
+        case .system:
+            systemMonitor.refresh()
+        case .aiUsage:
+            aiMonitor.refresh()
+        case .media:
+            mediaController.refresh()
+        case .calendar:
+            calendarService.refresh()
+        default:
+            break
+        }
     }
 
     private func computeDesiredWingWidths() -> (left: CGFloat, right: CGFloat) {
@@ -562,12 +586,13 @@ public final class NotchCoordinator: ObservableObject {
             .sink { [weak self] items in
                 guard let self, !self.isDemoMode, self.settings.enableDownloadActivity else { return }
                 if let top = items.first {
-                    let speed = TelemetryFormatter.formatCompactSpeed(self.downloadMonitor.totalBytesPerSecond)
+                    let speed = TelemetryFormatter.formatCompactSpeed(top.bytesPerSecond)
+                    let downloaded = TelemetryFormatter.formatByteSize(Int64(clamping: top.bytesDownloaded))
                     self.hudService.setLiveActivity(
                         CustomLiveActivity(
                             id: "downloads",
                             title: top.fileName,
-                            subtitle: "↓\(speed)/s · \(top.browserLabel)",
+                            subtitle: "↓\(downloaded) · \(speed)/s · \(top.browserLabel)",
                             symbolName: "arrow.down.circle.fill",
                             progress: nil
                         )

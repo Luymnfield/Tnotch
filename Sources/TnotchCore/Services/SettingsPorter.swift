@@ -5,11 +5,15 @@ public struct TnotchSettingsBackup: Codable, Equatable, Sendable {
     public var schemaVersion: Int = 1
     public var exportedAt: Date = Date()
     public var interactionMode: String
+    public var tabNavigationStyle: String?
+    public var hoverSwitchesTabs: Bool?
     public var hoverOpenDelay: Double
     public var hoverCloseDelay: Double
     public var layoutStyle: String
     public var wingMode: String
     public var collapsedWingSize: String
+    public var batteryDisplaySide: String?
+    public var showBatteryWhenCollapsed: Bool?
     public var osdStyle: String
     public var externalIslandTopMargin: Double
     public var animationSpeed: Double
@@ -49,11 +53,15 @@ public enum SettingsPorter {
     public static func exportData(from settings: TnotchSettings) throws -> Data {
         let backup = TnotchSettingsBackup(
             interactionMode: settings.interactionMode.rawValue,
+            tabNavigationStyle: settings.tabNavigationStyle.rawValue,
+            hoverSwitchesTabs: settings.hoverSwitchesTabs,
             hoverOpenDelay: settings.hoverOpenDelay,
             hoverCloseDelay: settings.hoverCloseDelay,
             layoutStyle: settings.layoutStyle.rawValue,
             wingMode: settings.wingMode.rawValue,
             collapsedWingSize: settings.collapsedWingSize.rawValue,
+            batteryDisplaySide: settings.batteryDisplaySide.rawValue,
+            showBatteryWhenCollapsed: settings.showBatteryWhenCollapsed,
             osdStyle: settings.osdStyle.rawValue,
             externalIslandTopMargin: settings.externalIslandTopMargin,
             animationSpeed: settings.animationSpeed,
@@ -100,11 +108,15 @@ public enum SettingsPorter {
         let b = try decoder.decode(TnotchSettingsBackup.self, from: data)
 
         if let mode = NotchInteractionMode(rawValue: b.interactionMode) { settings.interactionMode = mode }
+        if let style = b.tabNavigationStyle.flatMap(TabNavigationStyle.init(rawValue:)) { settings.tabNavigationStyle = style }
+        if let hover = b.hoverSwitchesTabs { settings.hoverSwitchesTabs = hover }
         settings.hoverOpenDelay = max(0.05, min(0.6, b.hoverOpenDelay))
         settings.hoverCloseDelay = max(0.10, min(1.0, b.hoverCloseDelay))
         if let style = NotchLayoutStyle(rawValue: b.layoutStyle) { settings.layoutStyle = style }
         if let wing = NotchWingMode(rawValue: b.wingMode) { settings.wingMode = wing }
         if let size = NotchCollapsedWingSize(rawValue: b.collapsedWingSize) { settings.collapsedWingSize = size }
+        if let side = b.batteryDisplaySide.flatMap(BatteryDisplaySide.init(rawValue:)) { settings.batteryDisplaySide = side }
+        if let showBattery = b.showBatteryWhenCollapsed { settings.showBatteryWhenCollapsed = showBattery }
         if let osd = NotchOSDStyle(rawValue: b.osdStyle) { settings.osdStyle = osd }
         settings.externalIslandTopMargin = max(0, min(12, b.externalIslandTopMargin))
         settings.animationSpeed = max(0.6, min(2.0, b.animationSpeed))

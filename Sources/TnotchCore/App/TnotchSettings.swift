@@ -53,7 +53,7 @@ public enum NotchTab: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .overview: return "house.fill"
         case .system: return "cpu"
-        case .aiUsage: return "brain.head.profile"
+        case .aiUsage: return "sparkles"
         case .shelf: return "tray.and.arrow.down.fill"
         case .media: return "music.note"
         case .calendar: return "calendar"
@@ -116,6 +116,14 @@ public enum NotchCollapsedWingSize: String, CaseIterable, Codable, Identifiable,
     }
 }
 
+public enum BatteryDisplaySide: String, CaseIterable, Codable, Identifiable, Sendable {
+    case left
+    case right
+
+    public var id: String { rawValue }
+    public var title: String { self == .left ? "Left" : "Right" }
+}
+
 public enum NotchInteractionMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case hoverAndClick
     case clickOnly
@@ -128,6 +136,14 @@ public enum NotchInteractionMode: String, CaseIterable, Codable, Identifiable, S
         case .clickOnly: return "Click Only"
         }
     }
+}
+
+public enum TabNavigationStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case topBar
+    case leadingRail
+
+    public var id: String { rawValue }
+    public var title: String { self == .topBar ? "Top Bar" : "Side Rail" }
 }
 
 public enum LockScreenStyle: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -145,6 +161,12 @@ public final class TnotchSettings: ObservableObject {
     @Published public var interactionMode: NotchInteractionMode {
         didSet { defaults.set(interactionMode.rawValue, forKey: Keys.interactionMode) }
     }
+    @Published public var tabNavigationStyle: TabNavigationStyle {
+        didSet { defaults.set(tabNavigationStyle.rawValue, forKey: Keys.tabNavigationStyle) }
+    }
+    @Published public var hoverSwitchesTabs: Bool {
+        didSet { defaults.set(hoverSwitchesTabs, forKey: Keys.hoverSwitchesTabs) }
+    }
     @Published public var hoverOpenDelay: Double {
         didSet { defaults.set(hoverOpenDelay, forKey: Keys.hoverOpenDelay) }
     }
@@ -159,6 +181,12 @@ public final class TnotchSettings: ObservableObject {
     }
     @Published public var collapsedWingSize: NotchCollapsedWingSize {
         didSet { defaults.set(collapsedWingSize.rawValue, forKey: Keys.collapsedWingSize) }
+    }
+    @Published public var batteryDisplaySide: BatteryDisplaySide {
+        didSet { defaults.set(batteryDisplaySide.rawValue, forKey: Keys.batteryDisplaySide) }
+    }
+    @Published public var showBatteryWhenCollapsed: Bool {
+        didSet { defaults.set(showBatteryWhenCollapsed, forKey: Keys.showBatteryWhenCollapsed) }
     }
     @Published public var externalIslandTopMargin: Double {
         didSet { defaults.set(externalIslandTopMargin, forKey: Keys.externalIslandTopMargin) }
@@ -328,11 +356,15 @@ public final class TnotchSettings: ObservableObject {
 
     private enum Keys {
         static let interactionMode = "tnotch.interactionMode"
+        static let tabNavigationStyle = "tnotch.tabNavigationStyle"
+        static let hoverSwitchesTabs = "tnotch.hoverSwitchesTabs"
         static let hoverOpenDelay = "tnotch.hoverOpenDelay"
         static let hoverCloseDelay = "tnotch.hoverCloseDelay"
         static let layoutStyle = "tnotch.layoutStyle"
         static let wingMode = "tnotch.wingMode"
         static let collapsedWingSize = "tnotch.collapsedWingSize"
+        static let batteryDisplaySide = "tnotch.batteryDisplaySide"
+        static let showBatteryWhenCollapsed = "tnotch.showBatteryWhenCollapsed"
         static let externalIslandTopMargin = "tnotch.externalIslandTopMargin"
         static let animationSpeed = "tnotch.animationSpeed"
         static let selectedDisplayID = "tnotch.selectedDisplayID"
@@ -388,6 +420,9 @@ public final class TnotchSettings: ObservableObject {
         self.defaults = defaults
         self.interactionMode = defaults.string(forKey: Keys.interactionMode)
             .flatMap(NotchInteractionMode.init(rawValue:)) ?? .hoverAndClick
+        self.tabNavigationStyle = defaults.string(forKey: Keys.tabNavigationStyle)
+            .flatMap(TabNavigationStyle.init(rawValue:)) ?? .topBar
+        self.hoverSwitchesTabs = defaults.bool(forKey: Keys.hoverSwitchesTabs)
 
         let openDelay = defaults.object(forKey: Keys.hoverOpenDelay) as? Double ?? 0.14
         self.hoverOpenDelay = max(0.05, min(0.6, openDelay))
@@ -403,6 +438,9 @@ public final class TnotchSettings: ObservableObject {
 
         self.collapsedWingSize = defaults.string(forKey: Keys.collapsedWingSize)
             .flatMap(NotchCollapsedWingSize.init(rawValue:)) ?? .balanced
+        self.batteryDisplaySide = defaults.string(forKey: Keys.batteryDisplaySide)
+            .flatMap(BatteryDisplaySide.init(rawValue:)) ?? .right
+        self.showBatteryWhenCollapsed = defaults.object(forKey: Keys.showBatteryWhenCollapsed) as? Bool ?? true
 
         let margin = defaults.object(forKey: Keys.externalIslandTopMargin) as? Double ?? 6.0
         self.externalIslandTopMargin = max(0, min(12, margin))

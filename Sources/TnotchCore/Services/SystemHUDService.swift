@@ -203,7 +203,7 @@ public final class SystemHUDService: ObservableObject {
         return svc
     }
 
-    public func start() {
+    public func start(pollInterval: TimeInterval = 2.5) {
         stop()
         suppressInitialEvents = true
         refreshVolumeState(showHUD: false)
@@ -217,7 +217,7 @@ public final class SystemHUDService: ObservableObject {
         installCapsLockMonitor()
         startNetworkMonitor()
 
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: max(1.0, pollInterval), repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.pollHardwareChanges()
             }

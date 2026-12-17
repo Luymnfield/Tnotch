@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import SwiftUI
 
@@ -10,6 +11,8 @@ public final class LockScreenManager: ObservableObject {
     private weak var coordinator: NotchCoordinator?
     private var overlayWindows: [NSWindow] = []
     private var observers: [NSObjectProtocol] = []
+    private var siriOverlayMonitor: Timer?
+    private var siriOverlayIsVisible = false
 
     public init(coordinator: NotchCoordinator? = nil) {
         self.coordinator = coordinator
@@ -69,6 +72,9 @@ public final class LockScreenManager: ObservableObject {
     }
 
     public func hideOverlay() {
+        siriOverlayMonitor?.invalidate()
+        siriOverlayMonitor = nil
+        siriOverlayIsVisible = false
         for win in overlayWindows {
             win.orderOut(nil)
         }
@@ -116,6 +122,46 @@ public final class LockScreenManager: ObservableObject {
         win.makeKeyAndOrderFront(nil)
         overlayWindows = [win]
         isShowing = true
+        startSiriOverlayMonitor()
+    }
+
+    private func startSiriOverlayMonitor() {
+        siriOverlayMonitor?.invalidate()
+        siriOverlayMonitor = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateSiriOverlayVisibility()
+            }
+        }
+    }
+
+    private func updateSiriOverlayVisibility() {
+        guard isShowing, !overlayWindows.isEmpty else { return }
+        let visible = Self.isSiriOverlayOnScreen()
+        guard visible != siriOverlayIsVisible else { return }
+        siriOverlayIsVisible = visible
+        for window in overlayWindows {
+            if visible {
+                window.orderOut(nil)
+            } else {
+                window.orderFrontRegardless()
+            }
+        }
+    }
+
+    private nonisolated static func isSiriOverlayOnScreen() -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else { return false }
+
+        return windows.contains { window in
+            let owner = (window[kCGWindowOwnerName as String] as? String ?? "").lowercased()
+            let title = (window[kCGWindowName as String] as? String ?? "").lowercased()
+            let alpha = window[kCGWindowAlpha as String] as? Double ?? 1
+            guard alpha > 0.05 else { return false }
+            return owner == "siri" || owner == "siriui"
+                || (owner == "systemuiserver" && (title.contains("siri") || title.contains("assistant")))
+        }
     }
 }
 
