@@ -284,6 +284,74 @@ final class AIUsageParserTests: XCTestCase {
     }
 }
 
+final class SpotifyPlaybackTests: XCTestCase {
+    func testParsesSpotifyPlaybackWithoutFavoriteField() {
+        let state = SpotifyPlaybackOutputParser.parse(
+            "playing||I Will Wait For You||The Chainsmokers||I Will Wait For You||214,022||17,4"
+        )
+
+        XCTAssertEqual(state?.source, .spotify)
+        XCTAssertTrue(state?.isPlaying == true)
+        XCTAssertEqual(state?.title, "I Will Wait For You")
+        XCTAssertEqual(state?.artist, "The Chainsmokers")
+        XCTAssertEqual(state?.album, "I Will Wait For You")
+        XCTAssertEqual(state?.durationSeconds ?? 0, 214.022, accuracy: 0.001)
+        XCTAssertEqual(state?.elapsedSeconds ?? 0, 17.4, accuracy: 0.001)
+        XCTAssertFalse(state?.isFavorited ?? true)
+    }
+
+    func testParsesSpotifyPlaybackWithArtworkURLAndPausedState() {
+        let parsed = SpotifyPlaybackOutputParser.parseWithArtwork(
+            "paused||Heavenly - With Løve Remix||Said The Sky||Heavenly (With Løve Remix)||165,8||23,25||https://i.scdn.co/image/ab67616d0000b273afcb24064ff4766be7e3a62e"
+        )
+
+        XCTAssertEqual(parsed?.state.source, .spotify)
+        XCTAssertFalse(parsed?.state.isPlaying ?? true)
+        XCTAssertEqual(parsed?.state.title, "Heavenly - With Løve Remix")
+        XCTAssertEqual(parsed?.state.artist, "Said The Sky")
+        XCTAssertEqual(parsed?.state.album, "Heavenly (With Løve Remix)")
+        XCTAssertEqual(parsed?.state.durationSeconds ?? 0, 165.8, accuracy: 0.001)
+        XCTAssertEqual(parsed?.state.elapsedSeconds ?? 0, 23.25, accuracy: 0.001)
+        XCTAssertFalse(parsed?.state.isFavorited ?? true)
+        XCTAssertEqual(
+            parsed?.artworkURL?.absoluteString,
+            "https://i.scdn.co/image/ab67616d0000b273afcb24064ff4766be7e3a62e"
+        )
+    }
+
+    func testRejectsStoppedEmptyTitleOrMalformedSpotifyOutput() {
+        XCTAssertNil(SpotifyPlaybackOutputParser.parse("STOPPED"))
+        XCTAssertNil(SpotifyPlaybackOutputParser.parse("playing||only a title"))
+        XCTAssertNil(SpotifyPlaybackOutputParser.parse("playing||||Artist||Album||180||10"))
+    }
+
+    func testSpotifyDisablesUnsupportedAppleScriptHeartAction() {
+        XCTAssertFalse(MediaPlayerSource.spotify.supportsHeart)
+        XCTAssertTrue(MediaPlayerSource.appleMusic.supportsHeart)
+        XCTAssertTrue(MediaPlayerSource.cider.supportsHeart)
+    }
+
+    func testWindowTitleFallbackParsesSpotifyArtistFirst() {
+        let spotify = WindowTitleTrackParser.parse(
+            windowTitle: "Said The Sky - Heavenly - With Løve Remix",
+            source: .spotify
+        )
+        XCTAssertEqual(spotify?.source, .spotify)
+        XCTAssertEqual(spotify?.artist, "Said The Sky")
+        XCTAssertEqual(spotify?.title, "Heavenly - With Løve Remix")
+
+        let tidal = WindowTitleTrackParser.parse(
+            windowTitle: "Midnight City - M83",
+            source: .tidal
+        )
+        XCTAssertEqual(tidal?.source, .tidal)
+        XCTAssertEqual(tidal?.title, "Midnight City")
+        XCTAssertEqual(tidal?.artist, "M83")
+
+        XCTAssertNil(WindowTitleTrackParser.parse(windowTitle: "Spotify", source: .spotify))
+    }
+}
+
 @MainActor
 final class UtilitiesManagerTests: XCTestCase {
     func testTimerLifecycle() {
