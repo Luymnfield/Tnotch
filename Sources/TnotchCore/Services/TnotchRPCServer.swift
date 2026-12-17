@@ -83,7 +83,7 @@ public final class TnotchRPCServer: ObservableObject {
 
         switch method {
         case "tnotch.ping":
-            return encodeJSON(["jsonrpc": "2.0", "result": ["status": "ok", "app": "Tnotch", "version": "1.0.0"], "id": id])
+            return encodeJSON(["jsonrpc": "2.0", "result": ["status": "ok", "app": "Tnotch", "version": "1.3"], "id": id])
 
         case "tnotch.showHUD":
             let title = (params["title"] as? String) ?? "Notification"

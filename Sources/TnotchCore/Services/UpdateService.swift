@@ -14,7 +14,7 @@ public final class UpdateService: ObservableObject {
 
     public let currentVersion: String
 
-    public init(currentVersion: String = "1.0.0") {
+    public init(currentVersion: String = "1.3") {
         self.currentVersion = currentVersion
     }
 
