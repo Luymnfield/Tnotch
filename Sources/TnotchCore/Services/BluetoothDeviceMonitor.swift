@@ -99,7 +99,7 @@ public final class BluetoothDeviceMonitor: NSObject, ObservableObject {
         devices.filter(\.isConnected).count
     }
 
-    public func start() {
+    public func start(interval: TimeInterval = 15.0) {
         guard !isDemo else { return }
         stop()
         connectNotification = IOBluetoothDevice.register(
@@ -107,7 +107,7 @@ public final class BluetoothDeviceMonitor: NSObject, ObservableObject {
             selector: #selector(handleDeviceConnected(_:device:))
         )
         refreshDevices()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: max(5.0, interval), repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshDevices()
             }

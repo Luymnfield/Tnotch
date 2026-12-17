@@ -115,6 +115,17 @@ public struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
+                    Picker("Tab navigation", selection: $settings.tabNavigationStyle) {
+                        ForEach(TabNavigationStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Switch tabs when hovering", isOn: $settings.hoverSwitchesTabs)
+                    Text("Swipe horizontally across the panel to move between tabs.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     if settings.interactionMode == .hoverAndClick {
                         HStack {
                             Text("Hover open delay")
@@ -204,6 +215,14 @@ public struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+
+                    Picker("Battery position", selection: $settings.batteryDisplaySide) {
+                        ForEach(BatteryDisplaySide.allCases) { side in
+                            Text(side.title).tag(side)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Show battery when collapsed", isOn: $settings.showBatteryWhenCollapsed)
 
                     Picker("HUD presentation", selection: $settings.osdStyle) {
                         ForEach(NotchOSDStyle.allCases) { style in

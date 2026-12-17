@@ -10,7 +10,8 @@ public final class NotchWindowController: NSWindowController {
     private var cancellables = Set<AnyCancellable>()
     private var globalClickMonitor: Any?
     private var localMouseMonitor: Any?
-    private var pointerPollTimer: Timer?
+    private var globalPointerMonitor: Any?
+    private var localPointerMonitor: Any?
     private var lastHoverState = false
 
     public init(coordinator: NotchCoordinator) {
@@ -128,11 +129,18 @@ public final class NotchWindowController: NSWindowController {
             return event
         }
 
-        // Reliable hover & hit-test monitor so menu bar items outside the notch stay clickable
-        pointerPollTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        // Follow pointer input events instead of polling the main run loop 20 times per second.
+        // This keeps hover wake and drag wake responsive without waking the app while the
+        // pointer is still.
+        let pointerEvents: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        globalPointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: pointerEvents) { [weak self] _ in
             Task { @MainActor in
                 self?.evaluatePointerLocation()
             }
+        }
+        localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: pointerEvents) { [weak self] event in
+            self?.evaluatePointerLocation()
+            return event
         }
     }
 
@@ -185,7 +193,8 @@ public final class NotchWindowController: NSWindowController {
     deinit {
         if let globalClickMonitor { NSEvent.removeMonitor(globalClickMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
-        pointerPollTimer?.invalidate()
+        if let globalPointerMonitor { NSEvent.removeMonitor(globalPointerMonitor) }
+        if let localPointerMonitor { NSEvent.removeMonitor(localPointerMonitor) }
     }
 }
 

@@ -24,6 +24,7 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
     public var batteryPercent: Int?
     public var isCharging: Bool
     public var isPluggedIn: Bool
+    public var isLowPowerMode: Bool
     public var adapterWatts: Int?
     public var systemPowerWatts: Double?
     public var perCoreCPUPercents: [Double]
@@ -46,6 +47,7 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
         batteryPercent: Int? = nil,
         isCharging: Bool = false,
         isPluggedIn: Bool = false,
+        isLowPowerMode: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
         adapterWatts: Int? = nil,
         systemPowerWatts: Double? = nil,
         perCoreCPUPercents: [Double] = [],
@@ -67,6 +69,7 @@ public struct SystemTelemetrySnapshot: Sendable, Equatable {
         self.batteryPercent = batteryPercent
         self.isCharging = isCharging
         self.isPluggedIn = isPluggedIn
+        self.isLowPowerMode = isLowPowerMode
         self.adapterWatts = adapterWatts
         self.systemPowerWatts = systemPowerWatts
         self.perCoreCPUPercents = perCoreCPUPercents
@@ -171,6 +174,7 @@ public final class SystemMonitorService: ObservableObject {
         next.batteryPercent = power.batteryPercent
         next.isCharging = power.isCharging
         next.isPluggedIn = power.isPluggedIn
+        next.isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         next.adapterWatts = power.adapterWatts
         next.systemPowerWatts = power.systemPowerWatts
         next.perCoreCPUPercents = readPerCoreCPULoad()

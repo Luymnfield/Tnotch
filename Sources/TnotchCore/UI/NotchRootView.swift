@@ -228,8 +228,14 @@ struct CollapsedNotchContent: View {
     var body: some View {
         let m = coordinator.metrics
         HStack(spacing: 0) {
-            leftWing
-                .frame(width: m.leftWingWidth, height: m.collapsedHeight, alignment: .leading)
+            HStack(spacing: 5) {
+                if settings.showBatteryWhenCollapsed && settings.batteryDisplaySide == .left {
+                    collapsedBatteryIndicator
+                }
+                leftWing
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            }
+            .frame(width: m.leftWingWidth, height: m.collapsedHeight, alignment: .leading)
 
             // Hardware camera housing / center spacer — strictly protected from overlap
             Color.clear
@@ -238,6 +244,10 @@ struct CollapsedNotchContent: View {
             HStack(spacing: 5) {
                 privacyBadge
                 rightWing
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if settings.showBatteryWhenCollapsed && settings.batteryDisplaySide == .right {
+                    collapsedBatteryIndicator
+                }
             }
             .frame(width: m.rightWingWidth, height: m.collapsedHeight, alignment: .trailing)
         }
@@ -323,18 +333,7 @@ struct CollapsedNotchContent: View {
                                 .foregroundStyle(.white.opacity(0.54))
                                 .lineLimit(1)
                             if wideEnough {
-                                if let bat = systemMonitor.snapshot.batteryPercent {
-                                    HStack(spacing: 2.5) {
-                                        Image(systemName: batterySymbol(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
-                                            .font(.system(size: 9.5, weight: .medium))
-                                            .foregroundStyle(batteryTint(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
-                                        Text("\(bat)%")
-                                            .font(.system(size: 9.5, weight: .medium))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.white.opacity(0.72))
-                                    }
-                                    .lineLimit(1)
-                                } else if systemMonitor.snapshot.diskFreeBytes > 0 {
+                                if systemMonitor.snapshot.diskFreeBytes > 0 {
                                     Text("· \(compactDiskFree(systemMonitor.snapshot.diskFreeBytes))")
                                         .font(.system(size: 9.5, weight: .medium))
                                         .monospacedDigit()
@@ -368,11 +367,6 @@ struct CollapsedNotchContent: View {
                                     .font(.system(size: 9.5, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(Color(red: 0.84, green: 0.68, blue: 0.44))
-                            } else if let bat = systemMonitor.snapshot.batteryPercent {
-                                Text("· \(bat)%")
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white.opacity(0.65))
                             }
                         }
                     }
@@ -468,10 +462,22 @@ struct CollapsedNotchContent: View {
             .help("Stop Screen Recording")
         } else if let activity = hudService.customLiveActivity {
             HStack(spacing: 5) {
+                if activity.id == "downloads" {
+                    Image(systemName: activity.symbolName)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.56, green: 0.74, blue: 0.86))
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .tint(Color(red: 0.56, green: 0.74, blue: 0.86))
+                        .frame(width: 32)
+                        .help("Download in progress")
+                }
                 Text(activity.subtitle)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .font(.system(size: 9.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.trailing, 4)
         } else if let countdown = utilities.activeWingCountdown {
@@ -528,18 +534,7 @@ struct CollapsedNotchContent: View {
                 case .smart:
                     if mediaController.state.hasTrack {
                         HStack(spacing: 6) {
-                            if wideRight, let bat = systemMonitor.snapshot.batteryPercent {
-                                HStack(spacing: 2.5) {
-                                    Image(systemName: batterySymbol(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(batteryTint(percent: bat, isCharging: systemMonitor.snapshot.isCharging))
-                                    Text("\(bat)%")
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.white.opacity(0.78))
-                                }
-                                .lineLimit(1)
-                            } else if wideRight, let weather = weatherService.snapshot {
+                            if wideRight, let weather = weatherService.snapshot {
                                 HStack(spacing: 2.5) {
                                     Image(systemName: weather.symbolName)
                                         .font(.system(size: 9))
@@ -714,6 +709,22 @@ struct CollapsedNotchContent: View {
         return .white.opacity(0.42)
     }
 
+    private var collapsedBatteryIndicator: some View {
+        Group {
+            if let bat = systemMonitor.snapshot.batteryPercent {
+                BatteryPercentageGlyph(
+                    percent: bat,
+                    tint: BatteryIndicatorStyle.tint(
+                        percent: bat,
+                        isCharging: systemMonitor.snapshot.isCharging,
+                        isPluggedIn: systemMonitor.snapshot.isPluggedIn,
+                        lowPowerMode: systemMonitor.snapshot.isLowPowerMode
+                    )
+                )
+            }
+        }
+    }
+
     private func batterySymbol(percent: Int, isCharging: Bool) -> String {
         if isCharging { return "battery.100percent.bolt" }
         switch percent {
@@ -725,10 +736,13 @@ struct CollapsedNotchContent: View {
         }
     }
 
-    private func batteryTint(percent: Int, isCharging: Bool) -> Color {
-        if isCharging { return Color(red: 0.52, green: 0.78, blue: 0.68) }
-        if percent <= 20 { return Color(red: 0.84, green: 0.52, blue: 0.48) }
-        return .white.opacity(0.72)
+    private func batteryTint(percent: Int, isCharging: Bool, isPluggedIn: Bool, lowPowerMode: Bool) -> Color {
+        BatteryIndicatorStyle.tint(
+            percent: percent,
+            isCharging: isCharging,
+            isPluggedIn: isPluggedIn,
+            lowPowerMode: lowPowerMode
+        )
     }
 
     private func compactDiskFree(_ bytes: UInt64) -> String {
@@ -784,7 +798,9 @@ struct MiniEqualizerBars: View {
 
     var body: some View {
         if isPlaying && animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+            // The mini equalizer is decorative; 8 Hz remains smooth at notch size while
+            // avoiding a 60 Hz render loop for a menu-bar utility.
+            TimelineView(.animation(minimumInterval: 0.12)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 barsRow(time: t)
             }

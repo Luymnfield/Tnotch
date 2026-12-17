@@ -102,18 +102,74 @@ public struct ExpandedNotchContent: View {
     public var body: some View {
         VStack(spacing: 8) {
             topEarRow
-            fullWidthTabStrip
-            tabBody
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .id(coordinator.activeTab)
-                .transition(
-                    .asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 0.985, anchor: .top)),
-                        removal: .opacity
-                    )
-                )
+            if settings.tabNavigationStyle == .topBar {
+                fullWidthTabStrip
+                tabBody
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(coordinator.activeTab)
+                    .transition(.opacity.combined(with: .scale(scale: 0.99, anchor: .top)))
+                    .simultaneousGesture(tabSwipeGesture)
+            } else {
+                HStack(spacing: 9) {
+                    leadingTabRail
+                    tabBody
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(coordinator.activeTab)
+                        .transition(.opacity)
+                        .simultaneousGesture(tabSwipeGesture)
+                }
+            }
         }
         .animation(coordinator.tabSwitchAnimation, value: coordinator.activeTab)
+        .animation(.easeInOut(duration: 0.22), value: settings.tabNavigationStyle)
+    }
+
+    private var leadingTabRail: some View {
+        VStack(spacing: 5) {
+            ForEach(settings.enabledTabs) { tab in
+                let selected = coordinator.activeTab == tab
+                Button {
+                    withAnimation(coordinator.tabSwitchAnimation) { coordinator.activeTab = tab }
+                } label: {
+                    Image(systemName: tab.symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.52))
+                        .frame(width: 34, height: 30)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.white.opacity(0.14))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7))
+                            }
+                        }
+                }
+                .buttonStyle(TnotchSpringButtonStyle())
+                .help(tab.title)
+                .onHover { hovering in
+                    guard hovering, settings.hoverSwitchesTabs else { return }
+                    withAnimation(coordinator.tabSwitchAnimation) { coordinator.activeTab = tab }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(5)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func selectAdjacentTab(direction: Int) {
+        let tabs = settings.enabledTabs
+        guard let index = tabs.firstIndex(of: coordinator.activeTab), !tabs.isEmpty else { return }
+        let next = (index + direction + tabs.count) % tabs.count
+        withAnimation(coordinator.tabSwitchAnimation) { coordinator.activeTab = tabs[next] }
+    }
+
+    private var tabSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 42)
+            .onEnded { value in
+                let delta = value.translation.width
+                guard abs(delta) > 60, abs(delta) > abs(value.translation.height) * 1.25 else { return }
+                selectAdjacentTab(direction: delta < 0 ? 1 : -1)
+            }
     }
 
     /// Top ear row flanking the physical camera housing — strictly respects full `cameraCoreWidth`.
@@ -129,35 +185,34 @@ public struct ExpandedNotchContent: View {
                 Text("Tnotch")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.90))
-                Text("·")
-                    .foregroundStyle(.white.opacity(0.32))
-                Text(coordinator.activeTab.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.56))
 
-                if let bat = systemMonitor.snapshot.batteryPercent {
+                if !shelfStore.items.isEmpty {
                     Button {
-                        withAnimation(coordinator.tabSwitchAnimation) {
-                            coordinator.activeTab = .system
-                        }
+                        shelfStore.shareViaAirDrop(shelfStore.items.map(\.url))
                     } label: {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: systemMonitor.snapshot.isCharging ? "battery.100percent.bolt" : (bat <= 20 ? "battery.25percent" : "battery.100percent"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(systemMonitor.snapshot.isCharging ? TnotchPalette.sage : (bat <= 20 ? TnotchPalette.amber : .white.opacity(0.76)))
-                            Text("\(bat)%")
-                                .font(.system(size: 10, weight: .semibold))
+                        HStack(spacing: 4) {
+                            Image(systemName: "dot.radiowaves.up.forward")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text("AirDrop")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("\(shelfStore.items.count)")
+                                .font(.system(size: 9, weight: .bold))
                                 .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.88))
                         }
+                        .foregroundStyle(TnotchPalette.ice)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3.5)
-                        .background(Color.white.opacity(0.075), in: Capsule())
+                        .background(TnotchPalette.ice.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(TnotchSpringButtonStyle())
-                    .help(systemMonitor.snapshot.isCharging ? "Charging · \(bat)%" : "Battery · \(bat)%")
+                    .help("AirDrop \(shelfStore.items.count) staged items")
+                }
+
+                if settings.batteryDisplaySide == .left {
+                    batteryStatusButton
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             // Full hardware camera housing clearance — never overlapped
@@ -178,6 +233,7 @@ public struct ExpandedNotchContent: View {
                             Text(TelemetryFormatter.formatCountdown(countdown.seconds))
                                 .font(.system(size: 10, weight: .semibold))
                                 .monospacedDigit()
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundStyle(TnotchPalette.amber)
                         .padding(.horizontal, 7)
@@ -255,10 +311,47 @@ public struct ExpandedNotchContent: View {
                 }
                 .buttonStyle(TnotchSpringButtonStyle())
                 .help("Tnotch Settings")
+
+                if settings.batteryDisplaySide == .right {
+                    batteryStatusButton
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: earHeight)
+    }
+
+    @ViewBuilder
+    private var batteryStatusButton: some View {
+        if let bat = systemMonitor.snapshot.batteryPercent {
+            Button {
+                withAnimation(coordinator.tabSwitchAnimation) {
+                    coordinator.activeTab = .system
+                }
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: systemMonitor.snapshot.isCharging ? "battery.100percent.bolt" : (bat <= 20 ? "battery.25percent" : "battery.100percent"))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(BatteryIndicatorStyle.tint(
+                            percent: bat,
+                            isCharging: systemMonitor.snapshot.isCharging,
+                            isPluggedIn: systemMonitor.snapshot.isPluggedIn,
+                            lowPowerMode: systemMonitor.snapshot.isLowPowerMode
+                        ))
+                    Text("\(bat)%")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(.white.opacity(0.88))
+                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3.5)
+                .background(Color.white.opacity(0.075), in: Capsule())
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .buttonStyle(TnotchSpringButtonStyle())
+            .help(systemMonitor.snapshot.isCharging ? "Charging · \(bat)%" : "Battery · \(bat)%")
+        }
     }
 
     private var bluetoothControlPopover: some View {
@@ -360,7 +453,7 @@ public struct ExpandedNotchContent: View {
 
     /// Full-width tab switcher positioned cleanly below the hardware notch safe zone.
     private var fullWidthTabStrip: some View {
-        HStack(spacing: 2.5) {
+        HStack(spacing: 3) {
             ForEach(settings.enabledTabs) { tab in
                 let isSelected = coordinator.activeTab == tab
                 Button {
@@ -368,37 +461,59 @@ public struct ExpandedNotchContent: View {
                         coordinator.activeTab = tab
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: tab.symbolName)
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                         Text(compactTabLabel(tab))
-                            .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 4.5)
-                    .frame(maxWidth: settings.enabledTabs.count <= 6 ? .infinity : nil)
-                    .foregroundStyle(isSelected ? .white : .white.opacity(0.54))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(isSelected ? TnotchPalette.ice : .white.opacity(0.58))
                     .background {
                         if isSelected {
-                            Capsule(style: .continuous)
-                                .fill(Color.white.opacity(0.15))
-                                .overlay(
-                                    Capsule(style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [TnotchPalette.ice.opacity(0.026), Color.white.opacity(0.009)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
                                 )
-                                .matchedGeometryEffect(id: "ActiveTabPill", in: tabNamespace)
+                                .matchedGeometryEffect(id: "ActiveTabCard", in: tabNamespace)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .buttonStyle(TnotchSpringButtonStyle())
                 .help(tab.title)
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity)
-        .background(Color.white.opacity(0.04), in: Capsule(style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.055), Color.white.opacity(0.028)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.12), Color.white.opacity(0.045)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.7
+                        )
+                }
+        }
     }
 
     private func compactTabLabel(_ tab: NotchTab) -> String {
@@ -570,7 +685,7 @@ struct OverviewTabView: View {
                     }
                 } label: {
                     HStack(spacing: 9) {
-                        Image(systemName: "brain.head.profile")
+                        Image(systemName: "sparkles")
                             .font(.system(size: 13))
                             .foregroundStyle(TnotchPalette.lavender)
                         VStack(alignment: .leading, spacing: 5) {

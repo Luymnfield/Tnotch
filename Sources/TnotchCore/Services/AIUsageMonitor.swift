@@ -56,7 +56,12 @@ public struct AIUsageEvent: Sendable, Equatable {
     }
 }
 
-public struct AIProviderUsageSummary: Identifiable, Sendable, Equatable {
+struct CodexUsageParserState {
+    var activeModel = "codex"
+    var lastCumulativeTotal = 0
+}
+
+public struct AIProviderUsageSummary: Identifiable, Codable, Sendable, Equatable {
     public var id: AIProviderKind { provider }
     public let provider: AIProviderKind
     public let todayTokens: Int
@@ -97,7 +102,7 @@ public struct AIProviderUsageSummary: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct AIUsageSnapshot: Sendable, Equatable {
+public struct AIUsageSnapshot: Codable, Sendable, Equatable {
     public let providers: [AIProviderUsageSummary]
     public let updatedAt: Date
     public let fiveHourBudget: Int
@@ -200,114 +205,208 @@ public enum AIUsageLogParser {
     public static func parseClaudeJSONL(_ content: String) -> [AIUsageEvent] {
         var events: [AIUsageEvent] = []
         content.enumerateLines { line, _ in
-            guard line.contains("\"usage\""),
-                  let data = line.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let timestamp = parseDate(obj["timestamp"] as? String),
-                  let message = obj["message"] as? [String: Any],
-                  let usage = message["usage"] as? [String: Any] else {
-                return
-            }
+            autoreleasepool {
+                guard line.contains("\"usage\"") else { return }
+                let json = AIJSONLine(line)
+                guard let timestamp = parseDate(json.string("timestamp")),
+                      let usageRange = json.objectRange("usage") else {
+                    return
+                }
 
-            let model = (message["model"] as? String) ?? (obj["requestedModel"] as? String) ?? "claude"
-            let input = (usage["input_tokens"] as? Int) ?? 0
-            let output = (usage["output_tokens"] as? Int) ?? 0
-            let cacheCreate = (usage["cache_creation_input_tokens"] as? Int) ?? 0
-            let cacheRead = (usage["cache_read_input_tokens"] as? Int) ?? 0
+                let model = json.string("model")
+                    ?? json.string("requestedModel")
+                    ?? "claude"
+                let input = json.int("input_tokens", within: usageRange) ?? 0
+                let output = json.int("output_tokens", within: usageRange) ?? 0
+                let cacheCreate = json.int("cache_creation_input_tokens", within: usageRange) ?? 0
+                let cacheRead = json.int("cache_read_input_tokens", within: usageRange) ?? 0
 
-            events.append(
-                AIUsageEvent(
-                    provider: .claude,
-                    timestamp: timestamp,
-                    model: model,
-                    inputTokens: input,
-                    outputTokens: output,
-                    cachedTokens: cacheCreate + cacheRead
+                events.append(
+                    AIUsageEvent(
+                        provider: .claude,
+                        timestamp: timestamp,
+                        model: model,
+                        inputTokens: input,
+                        outputTokens: output,
+                        cachedTokens: cacheCreate + cacheRead
+                    )
                 )
-            )
+            }
         }
         return events
     }
 
     /// Parses Codex `~/.codex/sessions/**/*.jsonl` `token_count` events.
     public static func parseCodexJSONL(_ content: String) -> [AIUsageEvent] {
+        var state = CodexUsageParserState()
+        return parseCodexJSONL(content, state: &state)
+    }
+
+    static func parseCodexJSONL(_ content: String, state: inout CodexUsageParserState) -> [AIUsageEvent] {
         var events: [AIUsageEvent] = []
-        var activeModel = "codex"
-        var lastCumulativeTotal = 0
+        var parserState = state
 
         content.enumerateLines { line, _ in
-            guard let data = line.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return
-            }
+            autoreleasepool {
+                let json = AIJSONLine(line)
+                if line.contains("\"session_meta\"") || line.contains("\"turn_context\""),
+                   let model = json.string("model"), !model.isEmpty {
+                    parserState.activeModel = model
+                }
 
-            let type = obj["type"] as? String
-            let payload = obj["payload"] as? [String: Any]
-            if type == "session_meta" || type == "turn_context",
-               let m = payload?["model"] as? String, !m.isEmpty {
-                activeModel = m
-            }
+                guard line.contains("\"token_count\"") else { return }
+                guard let timestamp = parseDate(json.string("timestamp")) else { return }
+                if let usageRange = json.objectRange("last_token_usage") {
+                    let input = json.int("input_tokens", within: usageRange) ?? 0
+                    let cached = json.int("cached_input_tokens", within: usageRange) ?? 0
+                    let cacheWrite = json.int("cache_write_input_tokens", within: usageRange) ?? 0
+                    let output = json.int("output_tokens", within: usageRange) ?? 0
+                    let total = json.int("total_tokens", within: usageRange) ?? (input + cached + cacheWrite + output)
 
-            guard type == "event_msg",
-                  payload?["type"] as? String == "token_count",
-                  let timestamp = parseDate(obj["timestamp"] as? String),
-                  let info = payload?["info"] as? [String: Any] else {
-                return
-            }
-
-            if let lastUsage = info["last_token_usage"] as? [String: Any] {
-                let input = (lastUsage["input_tokens"] as? Int) ?? 0
-                let cached = (lastUsage["cached_input_tokens"] as? Int) ?? 0
-                let cacheWrite = (lastUsage["cache_write_input_tokens"] as? Int) ?? 0
-                let output = (lastUsage["output_tokens"] as? Int) ?? 0
-                let total = (lastUsage["total_tokens"] as? Int) ?? (input + cached + cacheWrite + output)
-
-                if input + output + cached > 0 {
-                    events.append(
-                        AIUsageEvent(
+                    if input + output + cached > 0 {
+                        events.append(AIUsageEvent(
                             provider: .codex,
                             timestamp: timestamp,
-                            model: activeModel,
+                            model: parserState.activeModel,
                             inputTokens: input,
                             outputTokens: output,
                             cachedTokens: cached + cacheWrite
-                        )
-                    )
-                    lastCumulativeTotal += total
-                    return
-                } else if total > 0 {
-                    events.append(
-                        AIUsageEvent(
+                        ))
+                        parserState.lastCumulativeTotal += total
+                        return
+                    } else if total > 0 {
+                        events.append(AIUsageEvent(
                             provider: .codex,
                             timestamp: timestamp,
-                            model: activeModel,
+                            model: parserState.activeModel,
                             inputTokens: total,
                             outputTokens: 0,
                             cachedTokens: 0
-                        )
-                    )
-                    lastCumulativeTotal += total
-                    return
+                        ))
+                        parserState.lastCumulativeTotal += total
+                        return
+                    }
                 }
-            }
 
-            if let totalUsage = info["total_token_usage"] as? [String: Any],
-               let total = totalUsage["total_tokens"] as? Int, total > lastCumulativeTotal {
-                let delta = total - lastCumulativeTotal
-                lastCumulativeTotal = total
-                events.append(
-                    AIUsageEvent(
+                if let totalRange = json.objectRange("total_token_usage"),
+                   let total = json.int("total_tokens", within: totalRange),
+                   total > parserState.lastCumulativeTotal {
+                    let delta = total - parserState.lastCumulativeTotal
+                    parserState.lastCumulativeTotal = total
+                    events.append(AIUsageEvent(
                         provider: .codex,
                         timestamp: timestamp,
-                        model: activeModel,
+                        model: parserState.activeModel,
                         inputTokens: delta,
                         outputTokens: 0,
                         cachedTokens: 0
-                    )
-                )
+                    ))
+                }
             }
         }
+        state = parserState
         return events
+    }
+
+    private struct AIJSONLine {
+        private let bytes: [UInt8]
+
+        init(_ line: String) {
+            bytes = Array(line.utf8)
+        }
+
+        func objectRange(_ key: String) -> Range<Int>? {
+            guard let range = valueRange(for: key), bytes[range.lowerBound] == 0x7B else { return nil }
+            return range
+        }
+
+        func int(_ key: String, within scope: Range<Int>? = nil) -> Int? {
+            guard let range = valueRange(for: key, within: scope), bytes[range.lowerBound] != 0x7B,
+                  bytes[range.lowerBound] != 0x22 else { return nil }
+            return Int(String(decoding: bytes[range], as: UTF8.self))
+        }
+
+        func string(_ key: String) -> String? {
+            guard let range = valueRange(for: key), bytes[range.lowerBound] == 0x22,
+                  let value = try? JSONSerialization.jsonObject(with: Data(bytes[range]), options: .fragmentsAllowed) as? String else {
+                return nil
+            }
+            return value
+        }
+
+        private func valueRange(for key: String, within scope: Range<Int>? = nil) -> Range<Int>? {
+            let needle = Array("\"\(key)\"".utf8)
+            let bounds = scope ?? bytes.startIndex..<bytes.endIndex
+            guard bounds.count >= needle.count + 2 else { return nil }
+
+            var index = bounds.lowerBound
+            while index < bounds.upperBound {
+                guard bytes[index] == 0x22 else { index += 1; continue }
+                let keyStart = index
+                index += 1
+                var escaped = false
+                while index < bounds.upperBound {
+                    let byte = bytes[index]
+                    if escaped { escaped = false }
+                    else if byte == 0x5C { escaped = true }
+                    else if byte == 0x22 { break }
+                    index += 1
+                }
+                guard index < bounds.upperBound else { return nil }
+                let isKey = index - keyStart + 1 == needle.count
+                    && bytes[keyStart...index].elementsEqual(needle)
+                index += 1
+                guard isKey else { continue }
+
+                var colon = index
+                while colon < bounds.upperBound && Self.isWhitespace(bytes[colon]) { colon += 1 }
+                guard colon < bounds.upperBound, bytes[colon] == 0x3A else { continue }
+
+                var valueStart = colon + 1
+                while valueStart < bounds.upperBound && Self.isWhitespace(bytes[valueStart]) { valueStart += 1 }
+                guard valueStart < bounds.upperBound else { return nil }
+
+                if bytes[valueStart] == 0x7B {
+                    var depth = 0
+                    var inString = false
+                    var escaped = false
+                    for index in valueStart..<bounds.upperBound {
+                        let byte = bytes[index]
+                        if inString {
+                            if escaped { escaped = false }
+                            else if byte == 0x5C { escaped = true }
+                            else if byte == 0x22 { inString = false }
+                        } else if byte == 0x22 { inString = true }
+                        else if byte == 0x7B { depth += 1 }
+                        else if byte == 0x7D {
+                            depth -= 1
+                            if depth == 0 { return valueStart..<(index + 1) }
+                        }
+                    }
+                    return nil
+                }
+
+                if bytes[valueStart] == 0x22 {
+                    var escaped = false
+                    for index in (valueStart + 1)..<bounds.upperBound {
+                        let byte = bytes[index]
+                        if escaped { escaped = false }
+                        else if byte == 0x5C { escaped = true }
+                        else if byte == 0x22 { return valueStart..<(index + 1) }
+                    }
+                    return nil
+                }
+
+                var end = valueStart
+                while end < bounds.upperBound && bytes[end] != 0x2C && bytes[end] != 0x7D && !Self.isWhitespace(bytes[end]) { end += 1 }
+                return end > valueStart ? valueStart..<end : nil
+            }
+            return nil
+        }
+
+        private static func isWhitespace(_ byte: UInt8) -> Bool {
+            byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D
+        }
     }
 
     /// Parses Orca / Antigravity `transcript.jsonl` lines (`created_at`, `model`, `input_tokens`, `cache_read_tokens`, `output_tokens`).
@@ -410,54 +509,86 @@ public enum AIUsageLogParser {
         calendar: Calendar = .current,
         fiveHourBudget: Int = 5_000_000
     ) -> AIUsageSnapshot {
-        let startOfToday = calendar.startOfDay(for: now)
-        let fiveHourCutoff = now.addingTimeInterval(-5 * 3600)
+        var accumulator = AIUsageAccumulator(now: now, calendar: calendar, fiveHourBudget: fiveHourBudget)
+        accumulator.consume(contentsOf: events)
+        return accumulator.snapshot
+    }
+}
 
-        let grouped = Dictionary(grouping: events, by: \.provider)
-        let summaries = AIProviderKind.allCases.map { provider -> AIProviderUsageSummary in
-            let list = grouped[provider] ?? []
-            let todayEvents = list.filter { $0.timestamp >= startOfToday && $0.timestamp <= now.addingTimeInterval(60) }
-            let windowEvents = list.filter { $0.timestamp >= fiveHourCutoff && $0.timestamp <= now.addingTimeInterval(60) }
+private struct AIUsageAccumulator {
+    private struct ProviderTotals {
+        var todayTokens = 0
+        var fiveHourTokens = 0
+        var latest: AIUsageEvent?
+        var earliestInWindow: Date?
+        var eventCountToday = 0
+        var cachedTokensToday = 0
+        var estimatedTodayCostUSD = 0.0
+    }
 
-            let todayTokens = todayEvents.reduce(0) { $0 + $1.totalTokens }
-            let cachedToday = todayEvents.reduce(0) { $0 + $1.cachedTokens }
-            let todayCost = todayEvents.reduce(0.0) { partial, ev in
-                partial + AIUsageCostEstimator.estimateUSD(
-                    inputTokens: ev.inputTokens,
-                    outputTokens: ev.outputTokens,
-                    cachedTokens: ev.cachedTokens,
-                    model: ev.model
-                )
+    private let now: Date
+    private let startOfToday: Date
+    private let futureLimit: Date
+    private let fiveHourCutoff: Date
+    private let fiveHourBudget: Int
+    private var totals = Dictionary(uniqueKeysWithValues: AIProviderKind.allCases.map { ($0, ProviderTotals()) })
+
+    init(now: Date, calendar: Calendar, fiveHourBudget: Int) {
+        self.now = now
+        self.startOfToday = calendar.startOfDay(for: now)
+        self.futureLimit = now.addingTimeInterval(60)
+        self.fiveHourCutoff = now.addingTimeInterval(-5 * 3600)
+        self.fiveHourBudget = fiveHourBudget
+    }
+
+    mutating func consume(contentsOf events: [AIUsageEvent]) {
+        for event in events { consume(event) }
+    }
+
+    mutating func consume(_ event: AIUsageEvent) {
+        var provider = totals[event.provider, default: ProviderTotals()]
+        if provider.latest == nil || event.timestamp > provider.latest!.timestamp {
+            provider.latest = event
+        }
+        if event.timestamp >= fiveHourCutoff && event.timestamp <= futureLimit {
+            provider.fiveHourTokens += event.totalTokens
+            if provider.earliestInWindow == nil || event.timestamp < provider.earliestInWindow! {
+                provider.earliestInWindow = event.timestamp
             }
-            let windowTokens = windowEvents.reduce(0) { $0 + $1.totalTokens }
-            let latest = list.max { $0.timestamp < $1.timestamp }
-
-            let resetIn: TimeInterval?
-            if let earliestInWindow = windowEvents.min(by: { $0.timestamp < $1.timestamp }) {
-                let resetAt = earliestInWindow.timestamp.addingTimeInterval(5 * 3600)
-                resetIn = max(0, resetAt.timeIntervalSince(now))
-            } else {
-                resetIn = nil
-            }
-
-            return AIProviderUsageSummary(
-                provider: provider,
-                todayTokens: todayTokens,
-                fiveHourTokens: windowTokens,
-                latestModel: latest?.model,
-                lastActiveAt: latest?.timestamp,
-                fiveHourWindowResetIn: resetIn,
-                eventCountToday: todayEvents.count,
-                cachedTokensToday: cachedToday,
-                estimatedTodayCostUSD: todayCost
+        }
+        if event.timestamp >= startOfToday && event.timestamp <= futureLimit {
+            provider.todayTokens += event.totalTokens
+            provider.cachedTokensToday += event.cachedTokens
+            provider.eventCountToday += 1
+            provider.estimatedTodayCostUSD += AIUsageCostEstimator.estimateUSD(
+                inputTokens: event.inputTokens,
+                outputTokens: event.outputTokens,
+                cachedTokens: event.cachedTokens,
+                model: event.model
             )
         }
+        totals[event.provider] = provider
+    }
 
-        return AIUsageSnapshot(
-            providers: summaries,
-            updatedAt: now,
-            fiveHourBudget: fiveHourBudget
-        )
+    var snapshot: AIUsageSnapshot {
+        let summaries = AIProviderKind.allCases.map { kind -> AIProviderUsageSummary in
+            let value = totals[kind] ?? ProviderTotals()
+            let resetIn = value.earliestInWindow.map {
+                max(0, $0.addingTimeInterval(5 * 3600).timeIntervalSince(now))
+            }
+            return AIProviderUsageSummary(
+                provider: kind,
+                todayTokens: value.todayTokens,
+                fiveHourTokens: value.fiveHourTokens,
+                latestModel: value.latest?.model,
+                lastActiveAt: value.latest?.timestamp,
+                fiveHourWindowResetIn: resetIn,
+                eventCountToday: value.eventCountToday,
+                cachedTokensToday: value.cachedTokensToday,
+                estimatedTodayCostUSD: value.estimatedTodayCostUSD
+            )
+        }
+        return AIUsageSnapshot(providers: summaries, updatedAt: now, fiveHourBudget: fiveHourBudget)
     }
 }
 
@@ -469,19 +600,30 @@ public final class AIUsageMonitor: ObservableObject {
     private var timer: Timer?
     private var fiveHourBudget: Int = 5_000_000
 
-    public init(snapshot: AIUsageSnapshot = AIUsageSnapshot(providers: [], updatedAt: Date(), fiveHourBudget: 5_000_000)) {
-        self.snapshot = snapshot
+    public init(snapshot: AIUsageSnapshot? = nil) {
+        self.snapshot = snapshot ?? Self.loadCachedSnapshot() ?? AIUsageSnapshot(
+            providers: [],
+            updatedAt: .distantPast,
+            fiveHourBudget: 5_000_000
+        )
     }
 
     public static func demo() -> AIUsageMonitor {
         AIUsageMonitor(snapshot: .sample())
     }
 
-    public func start(interval: TimeInterval = 30.0, fiveHourBudget: Int = 5_000_000) {
+    public func start(
+        interval: TimeInterval = 30.0,
+        fiveHourBudget: Int = 5_000_000,
+        scanIfStaleOnStart: Bool = true
+    ) {
         self.fiveHourBudget = fiveHourBudget
         stop()
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: max(10, interval), repeats: true) { [weak self] _ in
+        let scanInterval = max(60, interval)
+        if scanIfStaleOnStart, Date().timeIntervalSince(snapshot.updatedAt) >= scanInterval {
+            refresh()
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: scanInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
             }
@@ -507,13 +649,35 @@ public final class AIUsageMonitor: ObservableObject {
         isScanning = true
         let budget = fiveHourBudget
 
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .background) {
             let result = Self.scanLocalLogs(fiveHourBudget: budget)
             await MainActor.run {
                 self.snapshot = result
                 self.isScanning = false
+                self.saveCachedSnapshot(result)
             }
         }
+    }
+
+    private static func loadCachedSnapshot() -> AIUsageSnapshot? {
+        guard let url = cacheURL,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(AIUsageSnapshot.self, from: data)
+    }
+
+    private func saveCachedSnapshot(_ snapshot: AIUsageSnapshot) {
+        guard let url = Self.cacheURL,
+              let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private static var cacheURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Tnotch/ai-usage-cache.json")
     }
 
     nonisolated public static func scanLocalLogs(
@@ -522,36 +686,31 @@ public final class AIUsageMonitor: ObservableObject {
         fiveHourBudget: Int = 5_000_000
     ) -> AIUsageSnapshot {
         let cutoff = now.addingTimeInterval(-36 * 3600)
-        var events: [AIUsageEvent] = []
+        var accumulator = AIUsageAccumulator(now: now, calendar: .current, fiveHourBudget: fiveHourBudget)
 
         // 1. Claude Code (~/.claude/projects/**/*.jsonl)
         let claudeRoot = homeDirectory.appendingPathComponent(".claude/projects", isDirectory: true)
         for file in recentFiles(under: claudeRoot, suffix: ".jsonl", modifiedAfter: cutoff, limit: 80) {
-            if let text = try? String(contentsOf: file, encoding: .utf8) {
-                events.append(contentsOf: AIUsageLogParser.parseClaudeJSONL(text))
-            }
+            consumeJSONLFile(file, parser: AIUsageLogParser.parseClaudeJSONL) { accumulator.consume($0) }
         }
 
         // 2. Codex (~/.codex/sessions/**/*.jsonl)
         let codexRoot = homeDirectory.appendingPathComponent(".codex/sessions", isDirectory: true)
         for file in recentFiles(under: codexRoot, suffix: ".jsonl", modifiedAfter: cutoff, limit: 40) {
-            if let text = try? String(contentsOf: file, encoding: .utf8) {
-                events.append(contentsOf: AIUsageLogParser.parseCodexJSONL(text))
-            }
+            var parserState = CodexUsageParserState()
+            consumeJSONLFile(file, parser: { chunk in
+                AIUsageLogParser.parseCodexJSONL(chunk, state: &parserState)
+            }) { accumulator.consume($0) }
         }
 
         // 3. Orca / Antigravity transcripts
         let orcaRoot = homeDirectory.appendingPathComponent("Library/Application Support/orca/agy-sessions", isDirectory: true)
         for file in recentFiles(under: orcaRoot, exactFileName: "transcript.jsonl", modifiedAfter: cutoff, limit: 40) {
-            if let text = try? String(contentsOf: file, encoding: .utf8) {
-                events.append(contentsOf: AIUsageLogParser.parseOrcaTranscriptJSONL(text))
-            }
+            consumeJSONLFile(file, parser: AIUsageLogParser.parseOrcaTranscriptJSONL) { accumulator.consume($0) }
         }
         let antigravityRoot = homeDirectory.appendingPathComponent(".gemini/antigravity/brain", isDirectory: true)
         for file in recentFiles(under: antigravityRoot, exactFileName: "transcript.jsonl", modifiedAfter: cutoff, limit: 20) {
-            if let text = try? String(contentsOf: file, encoding: .utf8) {
-                events.append(contentsOf: AIUsageLogParser.parseOrcaTranscriptJSONL(text))
-            }
+            consumeJSONLFile(file, parser: AIUsageLogParser.parseOrcaTranscriptJSONL) { accumulator.consume($0) }
         }
 
         // 4. Gemini CLI (~/.gemini/tmp or chats JSON)
@@ -559,12 +718,47 @@ public final class AIUsageMonitor: ObservableObject {
             let geminiRoot = homeDirectory.appendingPathComponent(sub, isDirectory: true)
             for file in recentFiles(under: geminiRoot, suffix: ".json", modifiedAfter: cutoff, limit: 30) {
                 if let data = try? Data(contentsOf: file) {
-                    events.append(contentsOf: AIUsageLogParser.parseGeminiSessionJSON(data))
+                    autoreleasepool {
+                        accumulator.consume(contentsOf: AIUsageLogParser.parseGeminiSessionJSON(data))
+                    }
                 }
             }
         }
 
-        return AIUsageLogParser.aggregate(events: events, now: now, fiveHourBudget: fiveHourBudget)
+        return accumulator.snapshot
+    }
+
+    nonisolated private static func consumeJSONLFile(
+        _ file: URL,
+        parser: (String) -> [AIUsageEvent],
+        consume: (AIUsageEvent) -> Void
+    ) {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return }
+        defer { try? handle.close() }
+
+        let chunkSize = 256 * 1024
+        var pending = Data()
+        while true {
+            let hasMore = autoreleasepool { () -> Bool in
+                guard let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty else { return false }
+                pending.append(chunk)
+                guard let newline = pending.lastIndex(of: 0x0A) else { return true }
+                let completeLength = pending.distance(from: pending.startIndex, to: newline) + 1
+                let complete = pending.prefix(completeLength)
+                let text = String(decoding: complete, as: UTF8.self)
+                for event in parser(text) { consume(event) }
+                pending = Data(pending.suffix(from: pending.index(after: newline)))
+                return true
+            }
+            if !hasMore { break }
+        }
+
+        if !pending.isEmpty {
+            autoreleasepool {
+                let text = String(decoding: pending, as: UTF8.self)
+                for event in parser(text) { consume(event) }
+            }
+        }
     }
 
     nonisolated private static func recentFiles(

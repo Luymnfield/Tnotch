@@ -57,7 +57,7 @@ public final class PrivacyMonitorService: ObservableObject {
         return svc
     }
 
-    public func start(interval: TimeInterval = 2.5) {
+    public func start(interval: TimeInterval = 5.0) {
         guard !isDemo else { return }
         stop()
         refresh()
