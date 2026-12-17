@@ -32,7 +32,7 @@ public enum MediaPlayerSource: String, CaseIterable, Codable, Identifiable, Send
 
     public var supportsHeart: Bool {
         switch self {
-        case .appleMusic, .spotify, .cider: return true
+        case .appleMusic, .cider: return true
         default: return false
         }
     }
@@ -126,10 +126,110 @@ public struct MediaPlaybackState: Sendable, Equatable {
     }
 }
 
+struct SpotifyPlaybackParseResult: Equatable {
+    var state: MediaPlaybackState
+    var artworkURL: URL?
+}
+
+enum SpotifyPlaybackOutputParser {
+    static func parse(_ output: String?) -> MediaPlaybackState? {
+        parseWithArtwork(output)?.state
+    }
+
+    static func parseWithArtwork(_ output: String?) -> SpotifyPlaybackParseResult? {
+        guard let output, output != "STOPPED" else { return nil }
+        let parts = output.components(separatedBy: "||")
+        guard parts.count >= 6 else { return nil }
+
+        let title = parts[1]
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+
+        var isFavorited = false
+        var artworkURL: URL?
+        if parts.count > 6 {
+            let extra = parts[6].trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowered = extra.lowercased()
+            if lowered == "true" || lowered == "false" {
+                isFavorited = (lowered == "true")
+                if parts.count > 7 {
+                    artworkURL = validHTTPURL(from: parts[7])
+                }
+            } else {
+                artworkURL = validHTTPURL(from: extra)
+                if parts.count > 7 {
+                    isFavorited = parts[7].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true"
+                }
+            }
+        }
+
+        let state = MediaPlaybackState(
+            source: .spotify,
+            isPlaying: parts[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "playing",
+            title: title,
+            artist: parts[2],
+            album: parts[3],
+            elapsedSeconds: parseAppleScriptDouble(parts[5]),
+            durationSeconds: parseAppleScriptDouble(parts[4]),
+            isFavorited: isFavorited
+        )
+        return SpotifyPlaybackParseResult(state: state, artworkURL: artworkURL)
+    }
+
+    private static func parseAppleScriptDouble(_ raw: String) -> Double {
+        Double(raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")) ?? 0
+    }
+
+    private static func validHTTPURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+}
+
+enum WindowTitleTrackParser {
+    static func parse(windowTitle: String, source: MediaPlayerSource) -> MediaPlaybackState? {
+        let cleaned = windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty,
+              cleaned != source.rawValue,
+              cleaned.contains(" - ") || cleaned.contains(" — ") else {
+            return nil
+        }
+
+        let sep = cleaned.contains(" - ") ? " - " : " — "
+        let parts = cleaned.components(separatedBy: sep)
+        let first = parts.first?.trimmingCharacters(in: .whitespaces) ?? ""
+        let rest = parts.dropFirst().joined(separator: sep).trimmingCharacters(in: .whitespaces)
+
+        let songTitle: String
+        let artist: String
+        if source == .spotify {
+            artist = first.isEmpty ? source.rawValue : first
+            songTitle = rest.isEmpty ? cleaned : rest
+        } else {
+            songTitle = first.isEmpty ? cleaned : first
+            artist = rest.isEmpty ? source.rawValue : rest
+        }
+
+        guard !songTitle.isEmpty else { return nil }
+        return MediaPlaybackState(
+            source: source,
+            isPlaying: true,
+            title: songTitle,
+            artist: artist
+        )
+    }
+}
+
 @MainActor
 public final class MediaController: ObservableObject {
     @Published public private(set) var state: MediaPlaybackState
     @Published public private(set) var airPlayRoutes: [AirPlayRouteItem] = []
+    @Published public private(set) var spotifyAutomationDenied: Bool = false
 
     public let lyricsService: LyricsService
     public var sourcePreference: MediaSourcePreference = .auto
@@ -187,6 +287,7 @@ public final class MediaController: ObservableObject {
                 lastTrackKey = ""
                 lyricsService.clear()
             }
+            spotifyAutomationDenied = false
             return
         }
 
@@ -198,7 +299,7 @@ public final class MediaController: ObservableObject {
         let currentElapsed = state.elapsedSeconds
 
         Task.detached(priority: .utility) {
-            let fetchedSnapshot = await Self.fetchPlaybackState(
+            let result = await Self.fetchPlaybackState(
                 preference: pref,
                 runningBundles: runningBundles,
                 ciderToken: token,
@@ -207,11 +308,12 @@ public final class MediaController: ObservableObject {
                 cachedEmbeddedLyrics: currentLyrics
             )
             await MainActor.run {
-                var resolved = fetchedSnapshot
+                var resolved = result.state
                 if recentSeek && resolved.title == self.state.title {
                     resolved.elapsedSeconds = currentElapsed
                 }
                 self.state = resolved
+                self.spotifyAutomationDenied = result.spotifyAutomationDenied
                 let newKey = "\(resolved.source.rawValue)|\(resolved.title)|\(resolved.artist)|\(resolved.album)"
                 if newKey != self.lastTrackKey {
                     self.lastTrackKey = newKey
@@ -273,7 +375,7 @@ public final class MediaController: ObservableObject {
     }
 
     public func toggleFavorite() {
-        guard state.hasTrack else { return }
+        guard state.hasTrack, state.source.supportsHeart else { return }
         state.isFavorited.toggle()
         let nextFav = state.isFavorited
         let src = state.source
@@ -283,14 +385,17 @@ public final class MediaController: ObservableObject {
             switch src {
             case .appleMusic:
                 _ = Self.runAppleScript("tell application \"Music\" to set favorited of current track to \(nextFav ? "true" : "false")")
-            case .spotify:
-                let value = nextFav ? "true" : "false"
-                _ = Self.runAppleScript("tell application \"Spotify\" to set starred of current track to \(value)")
             case .cider:
                 await Self.sendCiderCommand(path: "/api/v1/playback/add-to-library", token: token)
             default:
                 break
             }
+        }
+    }
+
+    public func openAutomationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -381,7 +486,13 @@ public final class MediaController: ObservableObject {
             case .appleMusic:
                 _ = Self.runAppleScript("tell application \"Music\" to \(action)")
             case .spotify:
-                _ = Self.runAppleScript("tell application \"Spotify\" to \(action)")
+                let result = Self.runAppleScriptWithStatus("tell application \"Spotify\" to \(action)")
+                if result.errorNumber == Self.appleEventNotPermittedError {
+                    await MainActor.run {
+                        self.spotifyAutomationDenied = true
+                    }
+                    Self.postMediaKey(Self.mediaKeyCode(for: action))
+                }
             case .cider:
                 let path: String
                 switch action {
@@ -391,13 +502,7 @@ public final class MediaController: ObservableObject {
                 }
                 await Self.sendCiderCommand(path: path, token: token)
             case .neteaseMusic, .qqMusic, .tidal, .youtubeMusic, .amazonMusic:
-                let keyCode: Int32
-                switch action {
-                case "playpause": keyCode = 16 // NX_KEYTYPE_PLAY
-                case "next track": keyCode = 17 // NX_KEYTYPE_NEXT
-                default: keyCode = 18 // NX_KEYTYPE_PREVIOUS
-                }
-                Self.postMediaKey(keyCode)
+                Self.postMediaKey(Self.mediaKeyCode(for: action))
             case .none:
                 break
             }
@@ -410,6 +515,16 @@ public final class MediaController: ObservableObject {
 
     // MARK: - Multi-Source Querying
 
+    nonisolated private static let appleEventNotPermittedError = -1743
+
+    nonisolated private static func mediaKeyCode(for action: String) -> Int32 {
+        switch action {
+        case "playpause": return 16 // NX_KEYTYPE_PLAY
+        case "next track": return 17 // NX_KEYTYPE_NEXT
+        default: return 18 // NX_KEYTYPE_PREVIOUS
+        }
+    }
+
     nonisolated private static func fetchPlaybackState(
         preference: MediaSourcePreference,
         runningBundles: Set<String>,
@@ -417,7 +532,7 @@ public final class MediaController: ObservableObject {
         cachedTrackKey: String,
         cachedArtwork: Data?,
         cachedEmbeddedLyrics: String?
-    ) async -> MediaPlaybackState {
+    ) async -> (state: MediaPlaybackState, spotifyAutomationDenied: Bool) {
         let order: [MediaPlayerSource]
         switch preference {
         case .auto:
@@ -432,25 +547,38 @@ public final class MediaController: ObservableObject {
         case .cider: order = [.cider]
         }
 
+        var firstPaused: MediaPlaybackState?
+        var spotifyDenied = false
+
         for src in order {
             guard src.bundleIdentifiers.contains(where: { runningBundles.contains($0) }) else { continue }
             switch src {
             case .appleMusic:
                 if let m = queryAppleMusic(cachedTrackKey: cachedTrackKey, cachedArtwork: cachedArtwork, cachedLyrics: cachedEmbeddedLyrics) {
-                    if m.isPlaying || preference != .auto { return m }
-                    return m
+                    if m.isPlaying || preference != .auto { return (m, spotifyDenied) }
+                    if firstPaused == nil { firstPaused = m }
                 }
             case .spotify:
-                if let s = querySpotify() { return s }
+                let spotifyResult = await querySpotify(cachedTrackKey: cachedTrackKey, cachedArtwork: cachedArtwork)
+                spotifyDenied = spotifyResult.automationDenied
+                if let s = spotifyResult.state {
+                    if s.isPlaying || preference != .auto { return (s, spotifyDenied) }
+                    if firstPaused == nil { firstPaused = s }
+                }
             case .cider:
-                if let c = await queryCider(token: ciderToken) { return c }
+                if let c = await queryCider(token: ciderToken) {
+                    if c.isPlaying || preference != .auto { return (c, spotifyDenied) }
+                    if firstPaused == nil { firstPaused = c }
+                }
             case .neteaseMusic, .qqMusic, .tidal, .youtubeMusic, .amazonMusic:
-                if let w = queryWindowTitlePlayer(source: src) { return w }
+                if let w = queryWindowTitlePlayer(source: src) {
+                    return (w, spotifyDenied)
+                }
             case .none:
                 break
             }
         }
-        return MediaPlaybackState()
+        return (firstPaused ?? MediaPlaybackState(), spotifyDenied)
     }
 
     nonisolated private static func queryAppleMusic(
@@ -567,7 +695,10 @@ public final class MediaController: ObservableObject {
         return nil
     }
 
-    nonisolated private static func querySpotify() -> MediaPlaybackState? {
+    nonisolated private static func querySpotify(
+        cachedTrackKey: String,
+        cachedArtwork: Data?
+    ) async -> (state: MediaPlaybackState?, automationDenied: Bool) {
         let script = """
         tell application "Spotify"
             set pState to (player state as string)
@@ -578,31 +709,43 @@ public final class MediaController: ObservableObject {
                 set tAlbum to album of current track
                 set tDur to (duration of current track) / 1000.0
                 set tPos to player position
-                set tFav to false
+                set tArtUrl to ""
                 try
-                    set tFav to starred of current track
+                    set tArtUrl to artwork url of current track
                 end try
-                return pState & "||" & tName & "||" & tArtist & "||" & tAlbum & "||" & (tDur as string) & "||" & (tPos as string) & "||" & (tFav as string)
+                return pState & "||" & tName & "||" & tArtist & "||" & tAlbum & "||" & (tDur as string) & "||" & (tPos as string) & "||" & tArtUrl
             on error
                 return "STOPPED"
             end try
         end tell
         """
-        guard let output = runAppleScript(script)?.stringValue, output != "STOPPED" else {
+        let result = runAppleScriptWithStatus(script)
+        if result.errorNumber == appleEventNotPermittedError {
+            return (queryWindowTitlePlayer(source: .spotify), true)
+        }
+        guard var parsed = SpotifyPlaybackOutputParser.parseWithArtwork(result.descriptor?.stringValue) else {
+            return (nil, false)
+        }
+
+        let key = "\(MediaPlayerSource.spotify.rawValue)|\(parsed.state.title)|\(parsed.state.artist)|\(parsed.state.album)"
+        if key == cachedTrackKey {
+            parsed.state.artworkData = cachedArtwork
+        } else if let artworkURL = parsed.artworkURL {
+            parsed.state.artworkData = await fetchRemoteArtworkData(from: artworkURL)
+        }
+        return (parsed.state, false)
+    }
+
+    nonisolated private static func fetchRemoteArtworkData(from url: URL) async -> Data? {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 3.0
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              !data.isEmpty else {
             return nil
         }
-        let parts = output.components(separatedBy: "||")
-        guard parts.count >= 6 else { return nil }
-        return MediaPlaybackState(
-            source: .spotify,
-            isPlaying: parts[0].lowercased() == "playing",
-            title: parts[1],
-            artist: parts[2],
-            album: parts[3],
-            elapsedSeconds: Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0,
-            durationSeconds: Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0,
-            isFavorited: parts.count > 6 && parts[6].lowercased() == "true"
-        )
+        return data
     }
 
     nonisolated private static func queryWindowTitlePlayer(source: MediaPlayerSource) -> MediaPlaybackState? {
@@ -618,23 +761,9 @@ public final class MediaController: ObservableObject {
                   let titleRaw = win[kCGWindowName as String] as? String else {
                 continue
             }
-            let cleaned = titleRaw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cleaned.isEmpty,
-                  cleaned != source.rawValue,
-                  cleaned.contains(" - ") || cleaned.contains(" — ") else {
-                continue
+            if let parsed = WindowTitleTrackParser.parse(windowTitle: titleRaw, source: source) {
+                return parsed
             }
-
-            let sep = cleaned.contains(" - ") ? " - " : " — "
-            let parts = cleaned.components(separatedBy: sep)
-            let songTitle = parts.first?.trimmingCharacters(in: .whitespaces) ?? cleaned
-            let artist = parts.dropFirst().joined(separator: sep).trimmingCharacters(in: .whitespaces)
-            return MediaPlaybackState(
-                source: source,
-                isPlaying: true,
-                title: songTitle,
-                artist: artist.isEmpty ? source.rawValue : artist
-            )
         }
         return nil
     }
@@ -719,8 +848,14 @@ public final class MediaController: ObservableObject {
     }
 
     nonisolated private static func runAppleScript(_ source: String) -> NSAppleEventDescriptor? {
+        runAppleScriptWithStatus(source).descriptor
+    }
+
+    nonisolated private static func runAppleScriptWithStatus(_ source: String) -> (descriptor: NSAppleEventDescriptor?, errorNumber: Int?) {
         var errorDict: NSDictionary?
         let script = NSAppleScript(source: source)
-        return script?.executeAndReturnError(&errorDict)
+        let descriptor = script?.executeAndReturnError(&errorDict)
+        let errorNumber = errorDict?[NSAppleScript.errorNumber] as? Int
+        return (descriptor, errorNumber)
     }
 }

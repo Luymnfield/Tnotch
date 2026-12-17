@@ -1808,22 +1808,38 @@ struct MediaTabView: View {
             HStack(spacing: 16) {
                 AlbumArtThumb(data: nil, size: 78)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("No Music Playing")
+                    Text(mediaController.spotifyAutomationDenied ? "Spotify Permission Needed" : "No Music Playing")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("Supports Apple Music, Spotify, NetEase, QQ Music, TIDAL, YouTube Music, and Cider.")
+                    Text(
+                        mediaController.spotifyAutomationDenied
+                            ? "Allow Tnotch to control Spotify in System Settings › Privacy & Security › Automation."
+                            : "Supports Apple Music, Spotify, NetEase, QQ Music, TIDAL, YouTube Music, and Cider."
+                    )
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.60))
                     HStack(spacing: 8) {
-                        Button("Open Apple Music") {
-                            mediaController.launchAppleMusic()
+                        if mediaController.spotifyAutomationDenied {
+                            Button("Automation Settings") {
+                                mediaController.openAutomationSettings()
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.15), in: Capsule())
+                        } else {
+                            Button("Open Apple Music") {
+                                mediaController.launchAppleMusic()
+                            }
+                            .buttonStyle(TnotchSpringButtonStyle())
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.15), in: Capsule())
                         }
-                        .buttonStyle(TnotchSpringButtonStyle())
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.15), in: Capsule())
 
                         Button("Volume Mixer") {
                             audioMixer.refreshActiveAudioApps()
