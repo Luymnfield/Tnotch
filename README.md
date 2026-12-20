@@ -30,6 +30,19 @@ Home page: [toolula.com](https://toolula.com/) · GitHub: [Luymnfield/Tnotch](ht
   - Searchable Clipboard history with drag-out, Open at Pointer, memory-only mode, and optional Maccy handoff.
   - Embedded PTY `zsh` console with floating pop-out window, Focus timer + macOS Clock.app mirroring, Keep Awake, Clean Screen, Clean Keyboard, System/Bluetooth/CapsLock/DND HUDs, Lock Screen player & weather, Carbon global shortcuts, 5-language localization, and secret-free JSON settings import/export.
 
+## Install
+
+1. Download `Tnotch-<version>-macos.zip` from [Releases](../../releases/latest).
+2. Extract it in Finder and drag Tnotch.app into Applications.
+3. Open Tnotch. It is ad-hoc signed rather than notarized with an Apple Developer ID, so macOS blocks it the first time.
+4. Go to **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to Tnotch. On macOS 14 you can also Control-click Tnotch.app in Applications and choose **Open**.
+
+If macOS says the app is "damaged", run this once in Terminal:
+
+```
+xattr -dr com.apple.quarantine "/Applications/Tnotch.app"
+```
+
 ## Build & Run
 
 ```sh
