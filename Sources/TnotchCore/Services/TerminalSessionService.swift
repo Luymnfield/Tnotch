@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public enum TerminalANSIColor: Equatable, Sendable {
@@ -464,6 +465,13 @@ public final class TerminalSessionService: ObservableObject {
         }
         historyCursor = nil
         writeToPTY(cmd + "\n")
+    }
+
+    /// Appends clipboard text to the command draft (without running it).
+    public func pasteFromClipboard(_ pasteboard: NSPasteboard = .general) {
+        guard let text = pasteboard.string(forType: .string)?
+            .trimmingCharacters(in: .newlines), !text.isEmpty else { return }
+        commandDraft += text
     }
 
     public func sendInterrupt() {

@@ -50,6 +50,7 @@ final class TnotchAppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        StandardEditMenu.install()
         if let icon = SettingsView.loadAppIconImage() {
             NSApp.applicationIconImage = icon
         }

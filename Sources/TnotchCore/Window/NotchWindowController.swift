@@ -221,6 +221,11 @@ public final class NotchPanel: NSPanel {
 
     public override var canBecomeKey: Bool { allowsKeyFocus }
     public override var canBecomeMain: Bool { false }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if StandardEditMenu.handle(event, in: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 private final class NotchDropContainerView: NSView {

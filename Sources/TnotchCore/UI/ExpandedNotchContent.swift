@@ -2731,6 +2731,9 @@ struct TerminalTabView: View {
                         pb.clearContents()
                         pb.setString(terminalService.allOutputText(), forType: .string)
                     }
+                    TerminalQuickChip("Paste") {
+                        terminalService.pasteFromClipboard()
+                    }
                     TerminalQuickChip("Clear") {
                         terminalService.sendClear()
                     }

@@ -419,6 +419,35 @@ final class TerminalEngineTests: XCTestCase {
         XCTAssertTrue(demo.lines.count >= 4)
         XCTAssertTrue(demo.allOutputText().contains("Tnotch.app"))
     }
+
+    @MainActor
+    func testPasteFromClipboardAppendsToDraftWithoutTrailingNewline() {
+        let pb = NSPasteboard(name: NSPasteboard.Name("tnotch-test-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("ls -la\n", forType: .string)
+
+        let svc = TerminalSessionService(initialDirectory: NSTemporaryDirectory())
+        svc.commandDraft = "cd /tmp && "
+        svc.pasteFromClipboard(pb)
+        XCTAssertEqual(svc.commandDraft, "cd /tmp && ls -la")
+
+        pb.clearContents()
+        svc.pasteFromClipboard(pb)
+        XCTAssertEqual(svc.commandDraft, "cd /tmp && ls -la")
+    }
+
+    @MainActor
+    func testEditMenuProvidesPasteShortcut() {
+        _ = NSApplication.shared
+        StandardEditMenu.install()
+        let paste = NSApp.mainMenu?.items
+            .compactMap(\.submenu)
+            .flatMap(\.items)
+            .first { $0.action == #selector(NSText.paste(_:)) }
+        XCTAssertEqual(paste?.keyEquivalent, "v")
+        XCTAssertEqual(paste?.keyEquivalentModifierMask, [.command])
+    }
 }
 
 final class CalendarAndSettingsTests: XCTestCase {
